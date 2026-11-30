@@ -15,6 +15,20 @@
       "when": 1794844917182,
       "tag": "0001_growth_prereg_count_fn",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796002320075,
+      "tag": "0002_scope_selected_public_learning_and_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796002353789,
+      "tag": "0003_preserve_anonymous_selected_catalog_reads",
+      "breakpoints": true
     }
   ]
 }

@@ -10675,6 +10675,10 @@ export type Database = {
         Returns: boolean
       }
       is_demo_user: { Args: { _uid: string }; Returns: boolean }
+      is_published_track_course: {
+        Args: { p_course_id: string; p_track_id: string }
+        Returns: boolean
+      }
       is_team_admin: {
         Args: { _business_id: string; _user_id: string }
         Returns: boolean
