@@ -6,6 +6,7 @@ import Testimonials from '../components/Testimonials';
 import FinalCTA from '../components/FinalCTA';
 import Footer from '../components/Footer';
 import SEOHead from '../components/SEOHead';
+import HomeIntro3D from '../components/HomeIntro3D';
 
 const Index = () => {
   return (
@@ -15,6 +16,7 @@ const Index = () => {
         description="Prime cost y P&L en tiempo real, POS, inventario, turnos, sitio web y reservas, con un copiloto de IA para restaurantes y bares."
         canonical="https://restrowizard.co/"
       />
+      <HomeIntro3D />
       <Header />
       <main>
         <Hero />
