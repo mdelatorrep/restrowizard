@@ -29,6 +29,13 @@
       "when": 1796002353789,
       "tag": "0003_preserve_anonymous_selected_catalog_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798577198023,
+      "tag": "0004_scope_providers_reviews_and_loyalty_tiers",
+      "breakpoints": true
     }
   ]
 }

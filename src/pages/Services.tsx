@@ -10,6 +10,7 @@ import Footer from '@/components/Footer';
 import restroservicesLogo from '@/assets/logos/restroservices.png';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { PROVIDER_PUBLIC_COLUMNS } from '@/lib/providerPublicColumns';
 
 const serviceCategories = [
   { id: 'all', label: 'Todos', icon: Filter },
@@ -30,7 +31,7 @@ const Services = () => {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('service_providers')
-        .select('*')
+        .select(PROVIDER_PUBLIC_COLUMNS)
         .eq('is_active', true)
         .order('average_rating', { ascending: false });
       if (error) throw error;

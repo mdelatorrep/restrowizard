@@ -161,9 +161,16 @@ const ProviderDetail = () => {
           <div className="space-y-4">
             <Card>
               <CardContent className="pt-6 space-y-3">
-                <Button className="w-full" onClick={() => window.open(`mailto:${provider.contact_email}`)}>
-                  <Mail className="h-4 w-4 mr-2" /> Contactar
-                </Button>
+                {!session && (
+                  <Button className="w-full" onClick={() => navigate('/auth')}>
+                    <Mail className="h-4 w-4 mr-2" /> Inicia sesión para contactar
+                  </Button>
+                )}
+                {session && provider.contact_email && (
+                  <Button className="w-full" onClick={() => window.open(`mailto:${provider.contact_email}`)}>
+                    <Mail className="h-4 w-4 mr-2" /> Contactar
+                  </Button>
+                )}
                 {provider.contact_phone && (
                   <Button variant="outline" className="w-full" onClick={() => window.open(`tel:${provider.contact_phone}`)}>
                     <Phone className="h-4 w-4 mr-2" /> Llamar

@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { toast } from 'sonner';
+import type { Tables } from '@/integrations/supabase/types';
+import { PROVIDER_PUBLIC_COLUMNS } from '@/lib/providerPublicColumns';
 
 export const useServiceRequests = (filters?: { category?: string; city?: string; status?: string }) => {
   return useQuery({
@@ -137,7 +139,7 @@ export const useProviders = (filters?: { category?: string; city?: string; searc
   return useQuery({
     queryKey: ['service-providers-marketplace', filters],
     queryFn: async () => {
-      let query = supabase.from('service_providers').select('*').eq('is_active', true).order('average_rating', { ascending: false });
+      let query = supabase.from('service_providers').select(PROVIDER_PUBLIC_COLUMNS).eq('is_active', true).order('average_rating', { ascending: false });
       if (filters?.category && filters.category !== 'all') query = query.eq('category', filters.category as any);
       if (filters?.city && filters.city !== 'all') query = query.eq('city', filters.city);
       const { data, error } = await query;
@@ -153,16 +155,21 @@ export const useProviders = (filters?: { category?: string; city?: string; searc
   });
 };
 
+type ProviderDetail = Omit<Tables<'service_providers'>, 'contact_email' | 'contact_phone'> &
+  Partial<Pick<Tables<'service_providers'>, 'contact_email' | 'contact_phone'>>;
+
 export const useProviderDetail = (providerId?: string) => {
+  const { session } = useAuth();
+  // El correo y el teléfono solo se entregan con sesión iniciada.
+  const signedIn = !!session?.user?.id;
   return useQuery({
-    queryKey: ['provider-detail', providerId],
-    queryFn: async () => {
+    queryKey: ['provider-detail', providerId, signedIn],
+    queryFn: async (): Promise<ProviderDetail | null> => {
       if (!providerId) return null;
-      const { data, error } = await supabase
-        .from('service_providers')
-        .select('*')
-        .eq('id', providerId)
-        .single();
+      const table = supabase.from('service_providers');
+      const { data, error } = signedIn
+        ? await table.select('*').eq('id', providerId).single()
+        : await table.select(PROVIDER_PUBLIC_COLUMNS).eq('id', providerId).single();
       if (error) throw error;
       return data;
     },
