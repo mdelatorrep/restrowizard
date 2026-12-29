@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { AlertSettingsCard } from '@/components/settings/AlertSettingsCard';
+import { AccountSecurityCard } from '@/components/settings/AccountSecurityCard';
+import { BillingPlansCard } from '@/components/settings/BillingPlansCard';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { User, Bell, Shield, Building2, Users, Loader2, Info } from 'lucide-react';
+import { User, Building2, Users, Loader2, Info, CreditCard } from 'lucide-react';
 // D4: pasarelas ocultas hasta el primer cliente que las pida (B-26).
 // import PaymentGatewaySettings from '@/components/pos/PaymentGatewaySettings';
 import POSTaxSettings from '@/components/pos/POSTaxSettings';
@@ -125,8 +125,12 @@ const Settings: React.FC = () => {
         setProfile(data as ProfileRow);
       }
       toast({ title: 'Perfil actualizado', description: 'Tus datos personales se han guardado.' });
-    } catch (err: any) {
-      toast({ title: 'Error', description: err.message || 'No se pudo guardar el perfil', variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({
+        title: 'Error',
+        description: err instanceof Error ? err.message : 'No se pudo guardar el perfil',
+        variant: 'destructive',
+      });
     } finally {
       setSavingProfile(false);
     }
@@ -158,8 +162,12 @@ const Settings: React.FC = () => {
         .eq('id', business.id);
       if (error) throw error;
       toast({ title: 'Negocio actualizado', description: 'La información de tu restaurante se ha guardado.' });
-    } catch (err: any) {
-      toast({ title: 'Error', description: err.message || 'No se pudo actualizar el negocio', variant: 'destructive' });
+    } catch (err: unknown) {
+      toast({
+        title: 'Error',
+        description: err instanceof Error ? err.message : 'No se pudo actualizar el negocio',
+        variant: 'destructive',
+      });
     } finally {
       setSavingBusiness(false);
     }
@@ -179,6 +187,7 @@ const Settings: React.FC = () => {
           <TabsTrigger value="team"><Users className="h-4 w-4 mr-1" />Equipo</TabsTrigger>
           <TabsTrigger value="tax">Impuestos POS</TabsTrigger>
           <TabsTrigger value="notifications">Notificaciones</TabsTrigger>
+          <TabsTrigger value="billing"><CreditCard className="h-4 w-4 mr-1" />Plan y Facturación</TabsTrigger>
           <TabsTrigger value="security">Seguridad</TabsTrigger>
         </TabsList>
 
@@ -354,27 +363,12 @@ const Settings: React.FC = () => {
           <AlertSettingsCard />
         </TabsContent>
 
+        <TabsContent value="billing">
+          <BillingPlansCard />
+        </TabsContent>
+
         <TabsContent value="security">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 font-headline">
-                <Shield className="h-5 w-5" />
-                Seguridad
-              </CardTitle>
-              <CardDescription>Protege tu cuenta</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Button variant="outline">Cambiar contraseña</Button>
-              <Separator />
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Autenticación de dos factores</p>
-                  <p className="text-sm text-muted-foreground">Añade una capa extra de seguridad</p>
-                </div>
-                <Switch />
-              </div>
-            </CardContent>
-          </Card>
+          <AccountSecurityCard />
         </TabsContent>
       </Tabs>
     </div>

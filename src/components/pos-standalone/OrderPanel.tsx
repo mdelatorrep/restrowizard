@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Receipt, Send, CreditCard, Split, ArrowRightLeft, GitMerge, Printer } from "lucide-react";
+import { Receipt, Send, CreditCard, Split, ArrowRightLeft, GitMerge, Printer, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { OrderItemRow } from "./OrderItemRow";
 import { PaymentDialogV2 } from "./PaymentDialogV2";
@@ -13,18 +13,38 @@ import { usePOSPayment } from "@/hooks/usePOSPayment";
 import { usePOSAudit } from "@/hooks/usePOSAudit";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import {
+  buildKitchenTicketHtml,
+  buildThermalReceiptHtml,
+  printThermalDocument,
+} from "@/lib/posPrint";
+import type { PendingSale } from "@/lib/offlineStorage";
 import type { RestaurantTable } from "@/hooks/usePOSTables";
 import type { ActiveOrderSummary } from "@/hooks/usePOSLiveMap";
 
 interface Props {
   table: RestaurantTable;
   restaurantUserId: string;
+  restaurantName?: string;
+  sessionId?: string | null;
   waiterName: string | null;
   allTables: RestaurantTable[];
   activeOrders: ActiveOrderSummary[];
+  isOnline?: boolean;
+  onSaveOffline?: (saleData: Omit<PendingSale, "syncStatus" | "retryCount">) => Promise<boolean>;
 }
 
-export function OrderPanel({ table, restaurantUserId, waiterName, allTables, activeOrders }: Props) {
+export function OrderPanel({
+  table,
+  restaurantUserId,
+  restaurantName = "RestroWizard",
+  sessionId = null,
+  waiterName,
+  allTables,
+  activeOrders,
+  isOnline = true,
+  onSaveOffline,
+}: Props) {
   const o = usePOSOrder(restaurantUserId, table.id);
   const { processPayment } = usePOSPayment();
   const audit = usePOSAudit();
@@ -54,6 +74,49 @@ export function OrderPanel({ table, restaurantUserId, waiterName, allTables, act
     await o.ensureOrder({ tableId: table.id, waiterName, guests: 1 });
   };
 
+  const handlePrintKitchen = () => {
+    if (!order || !hasItems) return;
+    const html = buildKitchenTicketHtml({
+      restaurantName,
+      orderNumber: order.id.slice(0, 8).toUpperCase(),
+      tableLabel: table.table_number,
+      waiterName,
+      isReprint: !hasPending,
+      items: order.items.map((it) => ({
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unit_price,
+        notes: it.notes,
+      })),
+    });
+    if (!printThermalDocument(html)) {
+      toast.error("Permite ventanas emergentes para imprimir la comanda térmica");
+    }
+  };
+
+  const handlePrintPreBill = () => {
+    if (!order || !hasItems) return;
+    const html = buildThermalReceiptHtml({
+      restaurantName,
+      orderNumber: order.id.slice(0, 8).toUpperCase(),
+      tableLabel: table.table_number,
+      cashierName: waiterName,
+      isPreBill: true,
+      items: order.items.map((it) => ({
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unit_price,
+        notes: it.notes,
+      })),
+      subtotal: order.subtotal ?? order.total,
+      taxAmount: order.tax_amount ?? 0,
+      total: order.total,
+    });
+    if (!printThermalDocument(html)) {
+      toast.error("Permite ventanas emergentes para imprimir la precuenta térmica");
+    }
+  };
+
   const handlePay = async (
     payments: { method_id: string; method_name: string; amount: number; reference?: string }[],
     tipAmount: number,
@@ -61,10 +124,46 @@ export function OrderPanel({ table, restaurantUserId, waiterName, allTables, act
   ) => {
     if (!order) return;
     const total = payments.reduce((s, p) => s + p.amount, 0);
+
+    // Respaldo offline en POS standalone cuando no hay conexión
+    if (!isOnline && onSaveOffline) {
+      const saved = await onSaveOffline({
+        id: `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        orderId: order.id,
+        sessionId: sessionId ?? undefined,
+        items: order.items.map((it) => ({
+          id: it.menu_item_id || it.line_id,
+          name: it.name,
+          price: it.unit_price,
+          quantity: it.quantity,
+          notes: it.notes ?? undefined,
+        })),
+        subtotal: order.subtotal ?? order.total,
+        discountAmount: order.discount_amount ?? 0,
+        taxAmount: order.tax_amount ?? 0,
+        total,
+        payments: payments.map((p) => ({
+          methodId: p.method_id,
+          methodName: p.method_name,
+          amount: p.amount,
+          reference: p.reference,
+        })),
+        tipAmount,
+        tableId: table.id,
+        orderType: "dine_in",
+        createdAt: new Date().toISOString(),
+      });
+      if (saved) {
+        setPayOpen(false);
+      }
+      return;
+    }
+
     const result = await processPayment(order.id, payments, tipAmount);
     if (!result) return;
     // B-01/B-02: persistir el método de pago dominante para el cuadre de caja
     const primaryMethod = [...payments].sort((a, b) => b.amount - a.amount)[0]?.method_name ?? "Efectivo";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const sb = supabase as any;
     await sb
       .from("restaurant_orders")
@@ -127,11 +226,12 @@ export function OrderPanel({ table, restaurantUserId, waiterName, allTables, act
             </div>
           </div>
         </div>
-        <div className="flex gap-1 mt-2">
+        <div className="flex gap-1 mt-2 flex-wrap">
           <ActionBtn icon={Split} label="Dividir" onClick={() => setSplitOpen(true)} disabled={!hasItems} />
           <ActionBtn icon={GitMerge} label="Fusionar" onClick={() => setMergeOpen(true)} />
           <ActionBtn icon={ArrowRightLeft} label="Transferir" onClick={() => setTransferOpen(true)} />
-          <ActionBtn icon={Printer} label="Reimprimir" onClick={() => toast.info("Comanda reenviada a cocina")} disabled={!hasItems} />
+          <ActionBtn icon={Printer} label="Comanda" onClick={handlePrintKitchen} disabled={!hasItems} />
+          <ActionBtn icon={FileText} label="Precuenta" onClick={handlePrintPreBill} disabled={!hasItems} />
         </div>
       </div>
 
@@ -270,7 +370,17 @@ export function OrderPanel({ table, restaurantUserId, waiterName, allTables, act
   );
 }
 
-function ActionBtn({ icon: Icon, label, onClick, disabled }: { icon: any; label: string; onClick: () => void; disabled?: boolean }) {
+function ActionBtn({
+  icon: Icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       onClick={onClick}

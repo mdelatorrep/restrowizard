@@ -1,8 +1,8 @@
 # Lógica que vive en la base
 
-Generado por `scripts/gen-reference-docs.py` el 2026-11-14 desde `supabase/migrations/`. No editar a mano.
+Generado por `scripts/gen-reference-docs.py` el 2026-12-29 desde `supabase/migrations/`. No editar a mano.
 
-112 funciones en `public` (91 SECURITY DEFINER) y 293 triggers. Varias reglas de negocio que mueven dinero (inventario por venta, propinas, puntos de lealtad, auditoría inmutable del POS) se ejecutan aquí y no en el código de la app; cualquier cambio en ellas va por migración y con prueba en `supabase/tests/sql/`. El criterio de qué va en la base y qué en la app está en [ADR-0001](../adr/0001-logica-en-base.md).
+117 funciones en `public` (96 SECURITY DEFINER) y 293 triggers. Varias reglas de negocio que mueven dinero (inventario por venta, propinas, puntos de lealtad, auditoría inmutable del POS) se ejecutan aquí y no en el código de la app; cualquier cambio en ellas va por migración y con prueba en `supabase/tests/sql/`. El criterio de qué va en la base y qué en la app está en [ADR-0001](../adr/0001-logica-en-base.md).
 
 
 ## POS y caja
@@ -362,4 +362,4 @@ Funciones que no son de trigger, por dominio.
 - **Demo:** `_demo_refresh_daily_close` (SD), `_demo_seed_marketing` (SD), `_demo_upsert_auth_user` (SD), `demo_owner_id`, `demo_tick` (SD), `is_demo_user`, `seed_demo_extras` (SD), `seed_demo_restaurant` (SD)
 - **Auditoría y registros:** `log_consultant_impersonation_end` (SD), `log_consultant_impersonation_start` (SD)
 - **IA y conocimiento:** `ai_usage_bump` (SD), `match_knowledge` (SD)
-- **Otros:** `_mask_email`, `_mask_phone`, `_pos_request_ip`, `business_day_of` (SD), `claim_consultant_client` (SD), `convert_unit` (SD), `generate_redemption_code`, `generate_schedule_proposal` (SD), `get_customer_profile` (SD), `get_platform_stats` (SD), `get_user_business_id` (SD), `increment_job_views` (SD), `is_business_owner` (SD), `is_consultant_of` (SD), `payment_gateway_private_key` (SD), `seed_platform_admin` (SD), `validate_pos_discount` (SD)
+- **Otros:** `_mask_email`, `_mask_phone`, `_pos_request_ip`, `business_day_of` (SD), `claim_consultant_client` (SD), `convert_unit` (SD), `dian_provider_api_key` (SD), `generate_redemption_code`, `generate_schedule_proposal` (SD), `get_customer_profile` (SD), `get_growth_preregistration_count` (SD), `get_platform_stats` (SD), `get_user_business_id` (SD), `increment_job_views` (SD), `is_business_owner` (SD), `is_consultant_of` (SD), `is_published_track_course` (SD), `ops_health` (SD), `payment_gateway_private_key` (SD), `seed_platform_admin` (SD), `validate_pos_discount` (SD)

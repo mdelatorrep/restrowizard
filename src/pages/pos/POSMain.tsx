@@ -8,6 +8,7 @@ import { usePOSMenu } from "@/hooks/usePOSMenu";
 import { usePOSOrder } from "@/hooks/usePOSOrder";
 import { useTeamPermissions } from "@/hooks/useTeamPermissions";
 import { usePOSActivityTracker } from "@/hooks/usePOSActivityTracker";
+import { useOfflineSync } from "@/hooks/useOfflineSync";
 import { POSShell } from "@/components/pos-standalone/POSShell";
 import { TableMap } from "@/components/pos-standalone/TableMap";
 import { MenuCatalog } from "@/components/pos-standalone/MenuCatalog";
@@ -15,6 +16,7 @@ import { OrderPanel } from "@/components/pos-standalone/OrderPanel";
 import { ChannelsPanel } from "@/components/pos-standalone/ChannelsPanel";
 import { OpenSessionDialog } from "@/components/pos/OpenSessionDialog";
 import { CloseSessionDialog } from "@/components/pos/CloseSessionDialog";
+import { OfflineIndicator } from "@/components/pos/OfflineIndicator";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { ArrowLeft, LogOut, Power, Loader2, Wifi, WifiOff, X, Layers } from "lucide-react";
@@ -30,13 +32,14 @@ export default function POSMain() {
     usePOSSession();
   const { tables, zones, orders, loading: mapLoading } = usePOSLiveMap(context?.restaurantUserId);
   const teamPerms = useTeamPermissions();
+  const offlineSync = useOfflineSync();
   const canManageCash = teamPerms.isOwner || teamPerms.canAccess('pos', 'admin');
 
   const [authChecking, setAuthChecking] = useState(true);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [openDlg, setOpenDlg] = useState(false);
   const [closeDlg, setCloseDlg] = useState(false);
-  const [online, setOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
+  const online = offlineSync.isOnline;
 
   // Auth + membership check
   useEffect(() => {
@@ -76,18 +79,6 @@ export default function POSMain() {
       cancelled = true;
     };
   }, [context, slug, navigate, toast]);
-
-  // Online/offline
-  useEffect(() => {
-    const onOn = () => setOnline(true);
-    const onOff = () => setOnline(false);
-    window.addEventListener("online", onOn);
-    window.addEventListener("offline", onOff);
-    return () => {
-      window.removeEventListener("online", onOn);
-      window.removeEventListener("offline", onOff);
-    };
-  }, []);
 
   // Cashier activity heartbeat
   usePOSActivityTracker({
@@ -267,14 +258,35 @@ export default function POSMain() {
                   />
                 </div>
               </div>
-              <aside className="w-full sm:max-w-sm shrink-0 bg-zinc-900/40 hidden md:block">
-                <OrderPanel
-                  table={selectedTable}
-                  restaurantUserId={context.restaurantUserId}
-                  waiterName={null}
-                  allTables={tables}
-                  activeOrders={orders}
-                />
+              <aside className="w-full sm:max-w-sm shrink-0 bg-zinc-900/40 hidden md:flex md:flex-col">
+                {(!offlineSync.isOnline || offlineSync.pendingCount > 0) && (
+                  <div className="p-2 border-b border-zinc-800">
+                    <OfflineIndicator
+                      isOnline={offlineSync.isOnline}
+                      isSyncing={offlineSync.isSyncing}
+                      pendingCount={offlineSync.pendingCount}
+                      lastSyncAt={offlineSync.lastSyncAt}
+                      syncErrors={offlineSync.syncErrors}
+                      onSync={offlineSync.syncPendingSales}
+                      onRetryFailed={offlineSync.retryFailedSales}
+                      onClearPending={offlineSync.clearPendingSales}
+                      getPendingSales={offlineSync.getPendingSales}
+                    />
+                  </div>
+                )}
+                <div className="flex-1 min-h-0">
+                  <OrderPanel
+                    table={selectedTable}
+                    restaurantUserId={context.restaurantUserId}
+                    restaurantName={context.restaurantName}
+                    sessionId={currentSession?.id ?? null}
+                    waiterName={currentSession?.cashier_name ?? null}
+                    allTables={tables}
+                    activeOrders={orders}
+                    isOnline={offlineSync.isOnline}
+                    onSaveOffline={offlineSync.saveSaleOffline}
+                  />
+                </div>
               </aside>
             </>
           )}

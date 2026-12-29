@@ -301,6 +301,13 @@ const financeItems: MenuItem[] = [
     permissionModule: 'finances'
   },
   { 
+    title: 'Facturación DIAN', 
+    icon: ScanLine, 
+    path: '/r/electronic-invoicing',
+    stages: ['first_90_days', 'normal_operation'],
+    permissionModule: 'electronic_invoicing'
+  },
+  { 
     title: 'Sostenibilidad', 
     icon: Leaf, 
     path: '/r/sustainability',

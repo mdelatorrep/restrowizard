@@ -12,10 +12,28 @@ import {
   Users,
   Table2,
   X,
+  Printer,
 } from 'lucide-react';
 import { OfflineIndicator } from '@/components/pos/OfflineIndicator';
 import type { POSCartItem } from '@/hooks/usePOSCart';
 import { formatCurrency } from '@/lib/formatCurrency';
+import { buildKitchenTicketHtml, buildThermalReceiptHtml, printThermalDocument } from '@/lib/posPrint';
+import type { PendingSale } from '@/lib/offlineStorage';
+
+interface CartTableItem {
+  id: string;
+  table_number: string;
+}
+
+interface CartCustomerItem {
+  id: string;
+  customer_name?: string | null;
+  name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  lifetime_points?: number | null;
+  total_points?: number | null;
+}
 
 interface CartPanelProps {
   items: POSCartItem[];
@@ -24,14 +42,14 @@ interface CartPanelProps {
   taxLabel?: string;
   total: number;
   hasOpenSession: boolean;
-  tables: any[];
+  tables: CartTableItem[];
   selectedTable: string | null;
   onSelectTable: (id: string | null) => void;
-  customers: any[];
+  customers: CartCustomerItem[];
   customerSearch: string;
   onCustomerSearchChange: (q: string) => void;
-  selectedCustomer: any;
-  onSelectCustomer: (c: any) => void;
+  selectedCustomer: CartCustomerItem | null;
+  onSelectCustomer: (c: CartCustomerItem | null) => void;
   onUpdateQty: (id: string, qty: number) => void;
   onRemove: (id: string) => void;
   onClear: () => void;
@@ -39,12 +57,12 @@ interface CartPanelProps {
   isOnline: boolean;
   isSyncing: boolean;
   pendingCount: number;
-  lastSyncAt: any;
-  syncErrors: any;
+  lastSyncAt: Date | null;
+  syncErrors: string[];
   onSync: () => void;
   onRetryFailed: () => void;
   onClearPending: () => void;
-  getPendingSales: () => any;
+  getPendingSales: () => Promise<PendingSale[]>;
 }
 
 export const CartPanel = ({
@@ -80,8 +98,8 @@ export const CartPanel = ({
     .filter(
       (c) =>
         c.customer_name?.toLowerCase().includes(customerSearch.toLowerCase()) ||
-        (c as any).email?.toLowerCase().includes(customerSearch.toLowerCase()) ||
-        (c as any).phone?.includes(customerSearch)
+        c.email?.toLowerCase().includes(customerSearch.toLowerCase()) ||
+        c.phone?.includes(customerSearch)
     )
     .slice(0, 5);
 
@@ -124,10 +142,10 @@ export const CartPanel = ({
                   <div>
                     <p className="font-medium">{c.customer_name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {(c as any).phone || (c as any).email}
+                      {c.phone || c.email}
                     </p>
                   </div>
-                  <Badge variant="secondary">{(c as any).lifetime_points || 0} pts</Badge>
+                  <Badge variant="secondary">{c.lifetime_points || 0} pts</Badge>
                 </button>
               ))}
             </div>
@@ -236,6 +254,61 @@ export const CartPanel = ({
           >
             <Receipt className="h-4 w-4 mr-2" />
             Cobrar
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={items.length === 0}
+            onClick={() => {
+              const tableObj = tables.find((t) => t.id === selectedTable);
+              printThermalDocument(
+                buildKitchenTicketHtml({
+                  restaurantName: 'RestroWizard POS',
+                  tableLabel: tableObj?.table_number ?? null,
+                  items: items.map((it) => ({
+                    name: it.name,
+                    quantity: it.quantity,
+                    unitPrice: it.price,
+                    notes: it.notes,
+                  })),
+                }),
+              );
+            }}
+          >
+            <Printer className="h-3.5 w-3.5 mr-1.5" />
+            Comanda 80mm
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={items.length === 0}
+            onClick={() => {
+              const tableObj = tables.find((t) => t.id === selectedTable);
+              printThermalDocument(
+                buildThermalReceiptHtml({
+                  restaurantName: 'RestroWizard POS',
+                  tableLabel: tableObj?.table_number ?? null,
+                  customerName: selectedCustomer?.name ?? null,
+                  isPreBill: true,
+                  items: items.map((it) => ({
+                    name: it.name,
+                    quantity: it.quantity,
+                    unitPrice: it.price,
+                    notes: it.notes,
+                  })),
+                  subtotal,
+                  taxLabel,
+                  taxAmount,
+                  total,
+                }),
+              );
+            }}
+          >
+            <Receipt className="h-3.5 w-3.5 mr-1.5" />
+            Precuenta 80mm
           </Button>
         </div>
 

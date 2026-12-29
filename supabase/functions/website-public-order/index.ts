@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendTransactionalEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -346,6 +347,14 @@ serve(async (req) => {
       }
     } catch (loyaltyError) {
       console.error("Loyalty processing error (non-blocking):", loyaltyError);
+    }
+
+    if (body.customer_email?.trim()) {
+      await sendTransactionalEmail({
+        to: body.customer_email.trim(),
+        subject: `Pedido recibido #${order.order_number}`,
+        html: `<p>Hola ${body.customer_name || "Cliente"},</p><p>Recibimos tu pedido <strong>#${order.order_number}</strong> por <strong>$${Math.round(total).toLocaleString("es-CO")} COP</strong>.</p><p>Tiempo estimado: ${estimatedTime} minutos.</p>`,
+      });
     }
 
     return new Response(

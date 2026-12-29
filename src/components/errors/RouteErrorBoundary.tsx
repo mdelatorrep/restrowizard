@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { reportError } from "@/lib/errorReporting";
 
 interface State {
   error: Error | null;
@@ -26,8 +27,10 @@ export class RouteErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    // eslint-disable-next-line no-console
-    console.error(`[RouteErrorBoundary${this.props.label ? `:${this.props.label}` : ""}]`, error, info);
+    reportError(error, {
+      source: `RouteErrorBoundary:${this.props.label ?? "app"}`,
+      extra: { componentStack: info.componentStack },
+    });
   }
 
   reset = () => this.setState({ error: null });
