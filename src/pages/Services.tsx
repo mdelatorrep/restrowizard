@@ -39,9 +39,9 @@ const Services = () => {
     },
   });
 
-  const cities = [...new Set(providers.map((p: any) => p.city))];
+  const cities = [...new Set(providers.map((p) => p.city).filter((c): c is string => Boolean(c)))];
 
-  const filtered = providers.filter((p: any) => {
+  const filtered = providers.filter((p) => {
     const matchSearch = !searchTerm || p.name.toLowerCase().includes(searchTerm.toLowerCase()) || (p.specialty || '').toLowerCase().includes(searchTerm.toLowerCase());
     const matchCategory = activeCategory === 'all' || p.category === activeCategory;
     const matchCity = cityFilter === 'all' || p.city === cityFilter;
@@ -114,7 +114,7 @@ const Services = () => {
           <p className="text-dark-gray font-lato-regular mb-8">{filtered.length} proveedores encontrados</p>
 
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filtered.map((provider: any) => (
+            {filtered.map((provider) => (
               <Card key={provider.id} className="bg-white hover:shadow-xl transition-all cursor-pointer border border-lavender-light/30 group">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between">

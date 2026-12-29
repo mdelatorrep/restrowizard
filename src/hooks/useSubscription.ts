@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
 import { useOwnerScopedUser } from '@/hooks/useOwnerScopedUser';
+import { subscriptionsService } from '@/services/subscriptions.service';
 
 export interface SubscriptionPlan {
   id: string;
@@ -92,9 +92,6 @@ const FALLBACK_PLANS: SubscriptionPlan[] = [
   },
 ];
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const db = supabase as any;
-
 export function useSubscription() {
   const owner = useOwnerScopedUser();
   const [plans, setPlans] = useState<SubscriptionPlan[]>(FALLBACK_PLANS);
@@ -105,30 +102,15 @@ export function useSubscription() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: planRows } = await db
-        .from('subscription_plans')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true });
-
-      if (Array.isArray(planRows) && planRows.length > 0) {
-        setPlans(
-          planRows.map((p: SubscriptionPlan) => ({
-            ...p,
-            features: Array.isArray(p.features) ? p.features : [],
-          })),
-        );
+      const planRows = await subscriptionsService.listActivePlans();
+      if (planRows.length > 0) {
+        setPlans(planRows);
       }
 
       if (owner?.id) {
-        const { data: subRow } = await db
-          .from('restaurant_subscriptions')
-          .select('*')
-          .eq('user_id', owner.id)
-          .maybeSingle();
-
+        const subRow = await subscriptionsService.getRestaurantSubscription(owner.id);
         if (subRow) {
-          setSubscription(subRow as RestaurantSubscription);
+          setSubscription(subRow);
         }
       }
     } catch (err) {
@@ -147,33 +129,13 @@ export function useSubscription() {
       if (!owner?.id) return { ok: false, error: 'Sesión no disponible' };
       setSaving(true);
       try {
-        if (subscription) {
-          const { data, error } = await db
-            .from('restaurant_subscriptions')
-            .update({
-              plan_id: planId,
-              billing_cycle: billingCycle,
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', subscription.id)
-            .select()
-            .single();
-          if (error) throw error;
-          setSubscription(data as RestaurantSubscription);
-        } else {
-          const { data, error } = await db
-            .from('restaurant_subscriptions')
-            .insert({
-              user_id: owner.id,
-              plan_id: planId,
-              billing_cycle: billingCycle,
-              status: 'trial',
-            })
-            .select()
-            .single();
-          if (error) throw error;
-          setSubscription(data as RestaurantSubscription);
-        }
+        const updated = await subscriptionsService.upsertPlanPreference(
+          owner.id,
+          subscription?.id,
+          planId,
+          billingCycle,
+        );
+        setSubscription(updated);
         return { ok: true };
       } catch (err) {
         return {
@@ -184,7 +146,7 @@ export function useSubscription() {
         setSaving(false);
       }
     },
-    [owner?.id, subscription],
+    [owner?.id, subscription?.id],
   );
 
   const currentPlan =

@@ -13,12 +13,7 @@ import { buildGuardrailPrompt } from "../_shared/ai-guardrails.ts";
 import { checkAiQuota } from "../_shared/ai-quota.ts";
 import { resolveRestaurantOwner } from "../_shared/require-auth.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
-};
-
+import { corsHeaders } from "../_shared/cors.ts";
 const SYSTEM_PROMPT = `${buildGuardrailPrompt({ domain: "co-piloto agéntico de gestión de restaurantes" })}
 
 Eres el Co-Piloto agéntico de RestroWizard, un asistente IA especializado en gestión de restaurantes.

@@ -5,11 +5,7 @@ import { callAIGateway, safeParseJson } from "../_shared/ai-gateway.ts";
 import { webResearch, formatSourcesForPrompt } from "../_shared/web-research.ts";
 import { composeSystemPrompt, checkIntegrity } from "../_shared/ai-guardrails.ts";
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
+import { corsHeaders } from "../_shared/cors.ts";
 interface SupplierRequest {
   itemName: string;
   currentCost: number;

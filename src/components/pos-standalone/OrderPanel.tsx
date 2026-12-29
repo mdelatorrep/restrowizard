@@ -18,6 +18,7 @@ import {
   buildThermalReceiptHtml,
   printThermalDocument,
 } from "@/lib/posPrint";
+import { dianService } from "@/services/dian.service";
 import type { PendingSale } from "@/lib/offlineStorage";
 import type { RestaurantTable } from "@/hooks/usePOSTables";
 import type { ActiveOrderSummary } from "@/hooks/usePOSLiveMap";
@@ -178,7 +179,53 @@ export function OrderPanel({
       })
       .eq("id", order.id);
     await sb.from("restaurant_tables").update({ status: "available" }).eq("id", table.id);
-    toast.success("Pago registrado, mesa liberada");
+
+    // Emisión DIAN automática (no bloqueante) si el restaurante la tiene activada
+    const dianRes = await dianService.maybeAutoEmitForOrder({
+      ownerId: restaurantUserId,
+      orderId: order.id,
+      subtotal: order.subtotal ?? total,
+      taxAmount: order.tax_amount ?? 0,
+      tipAmount,
+      total,
+      items: order.items.map((it) => ({
+        name: it.name,
+        quantity: it.quantity,
+        price: it.unit_price,
+      })),
+    });
+
+    const receiptHtml = buildThermalReceiptHtml({
+      restaurantName,
+      orderNumber: order.id.slice(0, 8).toUpperCase(),
+      invoiceNumber: dianRes.invoice?.invoice_number ?? null,
+      cufe: dianRes.invoice?.cufe ?? null,
+      tableLabel: table.table_number,
+      cashierName: waiterName,
+      items: order.items.map((it) => ({
+        name: it.name,
+        quantity: it.quantity,
+        unitPrice: it.unit_price,
+        notes: it.notes,
+      })),
+      subtotal: order.subtotal ?? total,
+      taxAmount: order.tax_amount ?? 0,
+      tipAmount,
+      total,
+      paymentMethod: primaryMethod,
+    });
+
+    toast.success(
+      dianRes.emitted && dianRes.invoice
+        ? `Pago registrado · Comprobante ${dianRes.invoice.invoice_number}`
+        : "Pago registrado, mesa liberada",
+      {
+        action: {
+          label: "Imprimir recibo",
+          onClick: () => printThermalDocument(receiptHtml),
+        },
+      },
+    );
     o.refresh();
   };
 
