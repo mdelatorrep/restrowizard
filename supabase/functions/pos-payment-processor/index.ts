@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveRestaurantOwner } from "../_shared/require-auth.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,6 +19,7 @@ interface PaymentRequest {
   metadata?: Record<string, any>;
   transaction_id?: string;
   expires_in?: number;
+  owner_id?: string;
 }
 
 serve(async (req) => {
@@ -55,13 +57,20 @@ serve(async (req) => {
     const request: PaymentRequest = await req.json();
     const { gateway, amount, currency = 'COP', action = 'process_payment' } = request;
 
-    console.log(`Processing ${action} for gateway: ${gateway}, amount: ${amount} ${currency}`);
+    // Resolver dueño del restaurante para que cajeros/gerentes puedan usar la pasarela del local
+    const ownerRes = await resolveRestaurantOwner(req, user.id, request.owner_id, ['pos'], 'write');
+    if (ownerRes instanceof Response) return ownerRes;
+    const ownerId = ownerRes.ownerId;
 
-    // Get user's gateway credentials
-    const { data: credentials, error: credError } = await supabase
+    console.log(`Processing ${action} for gateway: ${gateway}, amount: ${amount} ${currency}, owner: ${ownerId}`);
+
+    const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+    // Get restaurant owner's gateway credentials
+    const { data: credentials, error: credError } = await admin
       .from('payment_gateway_credentials')
       .select('*')
-      .eq('user_id', user.id)
+      .eq('user_id', ownerId)
       .eq('gateway', gateway)
       .eq('is_active', true)
       .single();
@@ -77,7 +86,6 @@ serve(async (req) => {
     }
 
     // B-07: la llave privada vive cifrada en Vault; solo el servidor la descifra.
-    const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
     const { data: privateKey, error: keyError } = await admin.rpc('payment_gateway_private_key', { p_id: credentials.id });
     if (keyError || !privateKey) {
       return new Response(

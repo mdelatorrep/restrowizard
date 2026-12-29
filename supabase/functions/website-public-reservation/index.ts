@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendTransactionalEmail } from "../_shared/email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -88,6 +89,14 @@ Deno.serve(async (req) => {
     if (error) {
       console.error("reservation insert error", error);
       return json({ error: "No se pudo crear la reserva" }, 500);
+    }
+
+    if (body.customer_email?.trim()) {
+      await sendTransactionalEmail({
+        to: body.customer_email.trim(),
+        subject: `Reserva recibida · Código ${reservation.confirmation_code}`,
+        html: `<p>Hola ${body.customer_name.trim()},</p><p>Recibimos tu solicitud de reserva para <strong>${Math.floor(body.party_size)} persona(s)</strong> el <strong>${body.reservation_date}</strong> a las <strong>${body.reservation_time}</strong>.</p><p>Código de confirmación: <strong>${reservation.confirmation_code}</strong></p>`,
+      });
     }
 
     return json({ ok: true, confirmation_code: reservation.confirmation_code });

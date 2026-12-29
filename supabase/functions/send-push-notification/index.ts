@@ -125,26 +125,47 @@ const handler = async (req: Request): Promise<Response> => {
       }
     };
 
+    const vapidPublicKey = Deno.env.get('VAPID_PUBLIC_KEY')?.trim();
+    const vapidPrivateKey = Deno.env.get('VAPID_PRIVATE_KEY')?.trim();
+    const vapidSubject = Deno.env.get('VAPID_SUBJECT')?.trim() || 'mailto:soporte@restrowizard.co';
+
+    if (!vapidPublicKey || !vapidPrivateKey) {
+      return new Response(
+        JSON.stringify({
+          success: false,
+          configured: false,
+          error: 'Las notificaciones push no están configuradas en el servidor (faltan VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY).',
+        }),
+        { status: 503, headers: { 'Content-Type': 'application/json', ...corsHeaders } },
+      );
+    }
+
+    const webpush = (await import('npm:web-push@3.6.7')).default;
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+
     const results = [];
 
-    // Send notification to each subscription
+    // Send real Web Push notification to each active subscription
     for (const subscription of subscriptions) {
       try {
-        // Using web-push would require VAPID keys setup
-        // For now, we'll use a simplified approach
-        console.log(`📤 Sending to subscription ${subscription.id}`);
-        
-        // Here you would implement actual web push using VAPID keys
-        // This is a placeholder - in production you'd use the web-push library
-        const pushResult = {
-          subscriptionId: subscription.id,
-          success: true,
-          endpoint: subscription.endpoint
+        console.log(`📤 Sending web-push to subscription ${subscription.id}`);
+
+        const pushSub = {
+          endpoint: subscription.endpoint,
+          keys: {
+            p256dh: subscription.p256dh,
+            auth: subscription.auth,
+          },
         };
 
-        results.push(pushResult);
+        await webpush.sendNotification(pushSub, JSON.stringify(notificationPayload));
 
-        // Log notification in database
+        results.push({
+          subscriptionId: subscription.id,
+          success: true,
+          endpoint: subscription.endpoint,
+        });
+
         await supabase.from('notifications_log').insert({
           user_id: subscription.user_id,
           title,
@@ -153,18 +174,26 @@ const handler = async (req: Request): Promise<Response> => {
           data: { ...data, actionUrl },
           notification_type: notificationType,
           action_url: actionUrl,
-          delivery_status: 'sent'
+          delivery_status: 'sent',
         });
-
-      } catch (error) {
+      } catch (error: any) {
+        const statusCode = error?.statusCode;
         console.error(`❌ Failed to send to subscription ${subscription.id}:`, error);
+
+        // Desactivar suscripciones expiradas (404/410)
+        if (statusCode === 404 || statusCode === 410) {
+          await supabase
+            .from('push_subscriptions')
+            .update({ is_active: false })
+            .eq('id', subscription.id);
+        }
+
         results.push({
           subscriptionId: subscription.id,
           success: false,
-          error: (error instanceof Error ? error.message : String(error))
+          error: error instanceof Error ? error.message : String(error),
         });
 
-        // Log failed notification
         await supabase.from('notifications_log').insert({
           user_id: subscription.user_id,
           title,
@@ -173,7 +202,7 @@ const handler = async (req: Request): Promise<Response> => {
           data: { ...data, actionUrl },
           notification_type: notificationType,
           action_url: actionUrl,
-          delivery_status: 'failed'
+          delivery_status: 'failed',
         });
       }
     }
@@ -181,15 +210,14 @@ const handler = async (req: Request): Promise<Response> => {
     const successCount = results.filter(r => r.success).length;
     const failureCount = results.filter(r => !r.success).length;
 
-    console.log(`✅ Push notifications sent: ${successCount} success, ${failureCount} failed`);
-
     return new Response(JSON.stringify({
-      success: true,
+      success: successCount > 0,
+      configured: true,
       message: `Sent ${successCount} notifications, ${failureCount} failed`,
-      results
+      results,
     }), {
       status: 200,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders }
+      headers: { 'Content-Type': 'application/json', ...corsHeaders },
     });
 
   } catch (error) {

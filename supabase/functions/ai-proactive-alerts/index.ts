@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { requireUser } from "../_shared/require-auth.ts";
+import { requireUser, resolveRestaurantOwner } from "../_shared/require-auth.ts";
+import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import { callAIGateway, safeParseJson } from "../_shared/ai-gateway.ts";
 import { composeSystemPrompt } from "../_shared/ai-guardrails.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -25,21 +26,29 @@ serve(async (req) => {
   }
 
   try {
-
-
     const auth = await requireUser(req);
-
     if (auth instanceof Response) return auth;
+
+    const body = await req.json().catch(() => ({}));
+    const requestedUserId = typeof body?.user_id === 'string' && body.user_id.trim() ? body.user_id.trim() : undefined;
+
+    // Autorización multi-tenant: solo el dueño o miembro autorizado de ese restaurante
+    const ownerRes = await resolveRestaurantOwner(
+      req,
+      auth.userId,
+      requestedUserId,
+      ['dashboard', 'finances', 'inventory'],
+      'read',
+    );
+    if (ownerRes instanceof Response) return ownerRes;
+    const user_id = ownerRes.ownerId;
+
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey);
-    // LOVABLE_API_KEY handled by callAIGateway
 
-    const { user_id, analysis_type } = await req.json();
-
-    if (!user_id) {
-      throw new Error('user_id is required');
-    }
+    const quotaResp = await enforceAiQuota(auth.userId, 'ai-proactive-alerts', supabase);
+    if (quotaResp) return quotaResp;
 
     const alerts: AlertData[] = [];
 

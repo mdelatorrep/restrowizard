@@ -1,5 +1,6 @@
 // Phase 3.1 — OCR de facturas (multimodal vía Lovable AI Gateway)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import { safeParseJson } from "../_shared/ai-gateway.ts";
 import { buildGuardrailPrompt } from "../_shared/ai-guardrails.ts";
 
@@ -58,6 +59,8 @@ Deno.serve(async (req) => {
     const requesterId = userData.user.id;
 
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE);
+    const quotaResp = await enforceAiQuota(requesterId, "invoice-ocr", admin);
+    if (quotaResp) return quotaResp;
 
     const body = await req.json().catch(() => ({}));
     const {

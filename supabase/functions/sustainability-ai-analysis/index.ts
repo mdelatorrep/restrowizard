@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requireUser } from "../_shared/require-auth.ts";
+import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import { callAIGateway, gatewayErrorResponse } from "../_shared/ai-gateway.ts";
 import { webResearch, formatSourcesForPrompt } from "../_shared/web-research.ts";
 import { composeSystemPrompt, checkIntegrity } from "../_shared/ai-guardrails.ts";
@@ -20,6 +21,8 @@ serve(async (req) => {
     const auth = await requireUser(req);
 
     if (auth instanceof Response) return auth;
+    const quotaResp = await enforceAiQuota(auth.userId, "sustainability-ai-analysis");
+    if (quotaResp) return quotaResp;
     const { type, data } = await req.json();
 
     const country = data?.country || data?.location?.country || 'Latinoamérica';

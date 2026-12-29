@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requireUser } from "../_shared/require-auth.ts";
+import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import {
   callAIGateway,
   gatewayErrorResponse,
@@ -24,6 +25,8 @@ serve(async (req) => {
     const auth = await requireUser(req);
 
     if (auth instanceof Response) return auth;
+    const quotaResp = await enforceAiQuota(auth.userId, "feedback-ai-analysis");
+    if (quotaResp) return quotaResp;
     const { feedback, action } = await req.json();
 
     let rolePrompt = "";

@@ -1,6 +1,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { generateText } from 'npm:ai';
 import { createLovableAiGatewayProvider } from '../_shared/ai-sdk-gateway.ts';
+import { resolveRestaurantOwner } from '../_shared/require-auth.ts';
+import { enforceAiQuota } from '../_shared/ai-quota.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -27,23 +29,18 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     );
 
-    // AUTH (B-11): verify the caller is the owner or an active team member of body.user_id's business.
+    // AUTH + permiso de módulo POS write (evita que roles sin acceso a caja cierren sesión)
     const authHeader = req.headers.get('Authorization') || '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
     const { data: { user: caller } } = await supabase.auth.getUser(jwt);
     if (!caller) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: corsHeaders });
     }
-    if (caller.id !== body.user_id) {
-      const { data: owned } = await supabase.from('restaurant_businesses').select('id').eq('owner_id', body.user_id);
-      const bizIds = (owned ?? []).map((b: any) => b.id);
-      const { data: mem } = await supabase.from('restaurant_team_members')
-        .select('id').eq('user_id', caller.id).eq('status', 'active')
-        .in('business_id', bizIds.length ? bizIds : ['00000000-0000-0000-0000-000000000000']);
-      if (!mem || mem.length === 0) {
-        return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403, headers: corsHeaders });
-      }
-    }
+    const ownerRes = await resolveRestaurantOwner(req, caller.id, body.user_id, ['pos'], 'write');
+    if (ownerRes instanceof Response) return ownerRes;
+
+    const quotaResp = await enforceAiQuota(caller.id, 'pos-close-session', supabase);
+    if (quotaResp) return quotaResp;
 
     const { data: session, error: sErr } = await supabase
       .from('pos_sessions')

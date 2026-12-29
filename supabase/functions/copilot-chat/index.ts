@@ -11,6 +11,7 @@ import { pickSdkModel } from "../_shared/ai-sdk-gateway.ts";
 import { embedTexts } from "../_shared/embeddings.ts";
 import { buildGuardrailPrompt } from "../_shared/ai-guardrails.ts";
 import { checkAiQuota } from "../_shared/ai-quota.ts";
+import { resolveRestaurantOwner } from "../_shared/require-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -76,7 +77,17 @@ Deno.serve(async (req) => {
       );
     }
 
-    // B-25: tope diario por usuario.
+    // Resolver dueño del restaurante (permite a gerentes y equipo consultar cifras reales del local)
+    const ownerRes = await resolveRestaurantOwner(
+      req,
+      userId,
+      typeof body?.owner_id === "string" ? body.owner_id : undefined,
+      ["dashboard", "finances", "inventory", "menus", "recipes", "feedback"],
+      "read",
+    );
+    if (ownerRes instanceof Response) return ownerRes;
+
+    // B-25: tope diario por usuario (estricto para cuentas demo).
     const quota = await checkAiQuota(admin, userId, "copilot-chat");
     if (!quota.allowed) {
       return new Response(
@@ -85,7 +96,7 @@ Deno.serve(async (req) => {
       );
     }
 
-    const tools = buildTools(admin, userId);
+    const tools = buildTools(admin, ownerRes.ownerId);
 
     const result = streamText({
       model: pickSdkModel("fast"),

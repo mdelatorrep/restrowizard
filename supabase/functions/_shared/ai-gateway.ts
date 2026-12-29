@@ -1,18 +1,13 @@
 /**
- * Lovable AI Gateway — shared helper
+ * Pasarela de IA compartida (OpenAI-compatible).
  *
- * Reemplaza llamadas directas a OpenAI por la pasarela de Lovable, que es
- * OpenAI-compatible (`/v1/chat/completions`). Centraliza:
- *   - selección de modelo (mix automático fast / reasoning / cheap)
- *   - reintentos con backoff exponencial para 429 / 5xx
- *   - mapeo amistoso de 402 (créditos) y 429 (rate limit)
- *   - cabeceras requeridas por la pasarela
- *
- * NOTA: la pasarela NO soporta `tools: [{ type: 'web_search_preview' }]`.
- * Para herramientas usar AI SDK con `streamText` + `tool()` (Fase 2 del plan).
+ * Soporta proveedor propio mediante `AI_GATEWAY_URL` + `AI_GATEWAY_API_KEY`
+ * (y overrides `AI_MODEL_FAST`, `AI_MODEL_REASONING`, `AI_MODEL_CHEAP`),
+ * manteniendo fallback transparente a Lovable AI Gateway (`LOVABLE_API_KEY`)
+ * mientras se completa la migración de infraestructura (B-05).
  */
 
-const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
+const DEFAULT_GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 
 export type ModelTier = "fast" | "reasoning" | "cheap";
 
@@ -23,7 +18,7 @@ export type AIGatewayMessage = {
 
 export interface AIGatewayOptions {
   messages: AIGatewayMessage[];
-  /** "fast" → gemini-3-flash (default), "reasoning" → gpt-5.2, "cheap" → gemini-2.5-flash-lite */
+  /** "fast" → modelo rápido, "reasoning" → razonamiento, "cheap" → económico */
   tier?: ModelTier;
   /** Override directo del modelo. Si se pasa, ignora `tier`. */
   model?: string;
@@ -39,7 +34,7 @@ export interface AIGatewaySuccess {
   ok: true;
   content: string;
   model: string;
-  raw: any;
+  raw: unknown;
 }
 
 export interface AIGatewayFailure {
@@ -53,33 +48,39 @@ export type AIGatewayResult = AIGatewaySuccess | AIGatewayFailure;
 export function pickModel(tier: ModelTier = "fast"): string {
   switch (tier) {
     case "reasoning":
-      // Gemini 3.1 Pro: razonamiento de gama alta, multimodal, contexto largo,
-      // acepta `max_tokens`/`temperature` estándar (sin el mapeo especial de GPT-5.x).
-      return "google/gemini-3.1-pro-preview";
+      return Deno.env.get("AI_MODEL_REASONING") || "google/gemini-3.1-pro-preview";
     case "cheap":
-      return "google/gemini-2.5-flash-lite";
+      return Deno.env.get("AI_MODEL_CHEAP") || "google/gemini-2.5-flash-lite";
     case "fast":
     default:
-      return "google/gemini-3-flash-preview";
+      return Deno.env.get("AI_MODEL_FAST") || "google/gemini-3-flash-preview";
   }
 }
 
-function requireApiKey(): string {
-  const key = Deno.env.get("LOVABLE_API_KEY");
-  if (!key) {
-    throw new Error("LOVABLE_API_KEY is not configured");
+function getGatewayConfig(): { url: string; apiKey: string; isLovable: boolean } {
+  const customUrl = Deno.env.get("AI_GATEWAY_URL")?.trim();
+  const customKey = Deno.env.get("AI_GATEWAY_API_KEY")?.trim();
+  if (customUrl && customKey) {
+    const normalized = customUrl.endsWith("/chat/completions")
+      ? customUrl
+      : `${customUrl.replace(/\/+$/, "")}/chat/completions`;
+    return { url: normalized, apiKey: customKey, isLovable: false };
   }
-  return key;
+  const lovableKey = Deno.env.get("LOVABLE_API_KEY")?.trim();
+  if (!lovableKey) {
+    throw new Error("AI_GATEWAY_API_KEY / LOVABLE_API_KEY is not configured");
+  }
+  return { url: DEFAULT_GATEWAY_URL, apiKey: lovableKey, isLovable: true };
 }
 
 /**
- * Llama al Lovable AI Gateway con reintentos.
+ * Llama a la pasarela de IA con reintentos exponenciales.
  * Devuelve `{ ok: true, content }` o `{ ok: false, status, error }`.
  */
 export async function callAIGateway(
   opts: AIGatewayOptions,
 ): Promise<AIGatewayResult> {
-  const apiKey = requireApiKey();
+  const { url, apiKey, isLovable } = getGatewayConfig();
   const model = opts.model ?? pickModel(opts.tier ?? "fast");
   const maxRetries = opts.maxRetries ?? 3;
   const log = opts.logPrefix ?? "[ai-gateway]";
@@ -88,8 +89,6 @@ export async function callAIGateway(
     model,
     messages: opts.messages,
   };
-  // GPT-5.x family requires `max_completion_tokens` y rechaza `temperature`.
-  // Mantenemos el mapeo por si una función puntual sobreescribe `model` con gpt-5.x.
   const usesCompletionTokens = /^openai\/gpt-5/i.test(model);
   if (opts.maxTokens) {
     if (usesCompletionTokens) body.max_completion_tokens = opts.maxTokens;
@@ -100,17 +99,21 @@ export async function callAIGateway(
   }
   if (opts.jsonMode) body.response_format = { type: "json_object" };
 
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+  };
+  if (isLovable) {
+    headers["Lovable-API-Key"] = apiKey;
+    headers["X-Lovable-AIG-SDK"] = "vercel-ai-sdk";
+  }
+
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       console.log(`${log} → ${model} (attempt ${attempt}/${maxRetries})`);
-      const response = await fetch(GATEWAY_URL, {
+      const response = await fetch(url, {
         method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Lovable-API-Key": apiKey,
-          "X-Lovable-AIG-SDK": "vercel-ai-sdk",
-          "Content-Type": "application/json",
-        },
+        headers,
         body: JSON.stringify(body),
       });
 
@@ -134,7 +137,7 @@ export async function callAIGateway(
           ok: false,
           status: 402,
           error:
-            "Se requieren créditos de IA. Agrega créditos en Ajustes → Workspace → Uso.",
+            "El servicio de IA alcanzó temporalmente su límite de consumo. Intenta nuevamente más tarde o contacta a soporte.",
         };
       }
 
@@ -156,8 +159,7 @@ export async function callAIGateway(
       }
 
       const data = await response.json();
-      const content: string =
-        data.choices?.[0]?.message?.content ?? "";
+      const content: string = data.choices?.[0]?.message?.content ?? "";
       return { ok: true, content, model, raw: data };
     } catch (err) {
       console.error(`${log} excepción attempt ${attempt}:`, err);
@@ -175,10 +177,6 @@ export async function callAIGateway(
   return { ok: false, status: 500, error: "Error tras múltiples intentos." };
 }
 
-/**
- * Helper para convertir el resultado de la pasarela en una `Response` HTTP
- * cuando la edge function quiere reenviar el error tal cual al cliente.
- */
 export function gatewayErrorResponse(
   result: AIGatewayFailure,
   corsHeaders: Record<string, string>,
@@ -189,11 +187,6 @@ export function gatewayErrorResponse(
   });
 }
 
-/**
- * Limpia bloques ```json ... ``` que algunos modelos siguen añadiendo
- * incluso con response_format. Tolerante a markdown previo/posterior.
- * Memoria: "AI Sanitization standard".
- */
 export function stripJsonFences(raw: string): string {
   if (!raw) return raw;
   return raw

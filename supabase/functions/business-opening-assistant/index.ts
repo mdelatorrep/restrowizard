@@ -1,6 +1,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callAIGateway } from "../_shared/ai-gateway.ts";
+import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
 const corsHeaders = {
@@ -763,7 +764,9 @@ serve(async (req) => {
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
     const { data: { user: caller } } = await supabase.auth.getUser(jwt);
     if (!caller) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }),
+      return new Response(JSON.stringify({ error: 'Unauthorized' }
+    const quotaResp = await enforceAiQuota(caller.id, "business-opening-assistant", supabase);
+    if (quotaResp) return quotaResp;),
         { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
     if (projectId) {
