@@ -54,13 +54,22 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function formatCop(amount: number): string {
-  return `$${Math.round(amount).toLocaleString('es-CO')}`;
+import { getActiveLocaleConfig } from './localeConfig';
+
+function formatMoney(amount: number): string {
+  const { locale, currency } = getActiveLocaleConfig();
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: currency === 'COP' || currency === 'CLP' || currency === 'ARS' ? 0 : 2,
+    currencyDisplay: 'symbol',
+  }).format(amount);
 }
 
-function formatDateCO(date: Date): string {
-  return date.toLocaleString('es-CO', {
-    timeZone: 'America/Bogota',
+function formatDateLocal(date: Date): string {
+  const { locale, timezone } = getActiveLocaleConfig();
+  return date.toLocaleString(locale, {
+    timeZone: timezone,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -108,7 +117,7 @@ export function buildThermalReceiptHtml(data: ThermalReceiptData): string {
       return `
         <div class="row">
           <span>${it.quantity}x ${escapeHtml(it.name)}</span>
-          <span>${formatCop(lineTotal)}</span>
+          <span>${formatMoney(lineTotal)}</span>
         </div>
         ${notes}
       `;
@@ -132,7 +141,7 @@ export function buildThermalReceiptHtml(data: ThermalReceiptData): string {
   </div>
   <div class="sep"></div>
   <div class="center bold">${data.isPreBill ? 'PRECUENTA (NO ES FACTURA)' : data.invoiceNumber ? `COMPROBANTE ${escapeHtml(data.invoiceNumber)}` : 'RECIBO DE VENTA'}</div>
-  <div class="muted">Fecha: ${escapeHtml(formatDateCO(dt))}</div>
+  <div class="muted">Fecha: ${escapeHtml(formatDateLocal(dt))}</div>
   ${data.orderNumber ? `<div class="muted">Orden: #${escapeHtml(data.orderNumber)}</div>` : ''}
   ${data.tableLabel ? `<div class="muted">Mesa: ${escapeHtml(data.tableLabel)}</div>` : ''}
   ${data.cashierName ? `<div class="muted">Cajero: ${escapeHtml(data.cashierName)}</div>` : ''}
@@ -140,10 +149,10 @@ export function buildThermalReceiptHtml(data: ThermalReceiptData): string {
   <div class="sep"></div>
   ${rowsHtml}
   <div class="sep"></div>
-  <div class="row"><span>Subtotal</span><span>${formatCop(data.subtotal)}</span></div>
-  ${(data.taxAmount ?? 0) > 0 ? `<div class="row"><span>${escapeHtml(data.taxLabel || 'Impuesto')}</span><span>${formatCop(data.taxAmount ?? 0)}</span></div>` : ''}
-  ${(data.tipAmount ?? 0) > 0 ? `<div class="row"><span>Propina voluntaria</span><span>${formatCop(data.tipAmount ?? 0)}</span></div>` : ''}
-  <div class="row total-row"><span>TOTAL</span><span>${formatCop(data.total)}</span></div>
+  <div class="row"><span>Subtotal</span><span>${formatMoney(data.subtotal)}</span></div>
+  ${(data.taxAmount ?? 0) > 0 ? `<div class="row"><span>${escapeHtml(data.taxLabel || 'Impuesto')}</span><span>${formatMoney(data.taxAmount ?? 0)}</span></div>` : ''}
+  ${(data.tipAmount ?? 0) > 0 ? `<div class="row"><span>Propina voluntaria</span><span>${formatMoney(data.tipAmount ?? 0)}</span></div>` : ''}
+  <div class="row total-row"><span>TOTAL</span><span>${formatMoney(data.total)}</span></div>
   ${data.paymentMethod ? `<div class="muted" style="margin-top:4px;">Pago: ${escapeHtml(data.paymentMethod)}</div>` : ''}
   ${data.cufe ? `<div class="cufe">CUFE/CUDE: ${escapeHtml(data.cufe)}</div>` : ''}
   <div class="sep"></div>
@@ -181,7 +190,7 @@ export function buildKitchenTicketHtml(data: KitchenTicketData): string {
   </div>
   <div class="sep"></div>
   <div class="bold" style="font-size:14px;">${data.tableLabel ? `MESA: ${escapeHtml(data.tableLabel)}` : 'PARA LLEVAR / MOSTRADOR'}</div>
-  <div class="muted">Hora: ${escapeHtml(formatDateCO(dt))}</div>
+  <div class="muted">Hora: ${escapeHtml(formatDateLocal(dt))}</div>
   ${data.orderNumber ? `<div class="muted">Orden: #${escapeHtml(data.orderNumber)}</div>` : ''}
   ${data.waiterName ? `<div class="muted">Mesero: ${escapeHtml(data.waiterName)}</div>` : ''}
   <div class="sep"></div>

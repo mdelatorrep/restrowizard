@@ -110,6 +110,20 @@ BEGIN
   -- Planes activos legibles por anon
   SELECT count(*) INTO v_cnt FROM public.subscription_plans;
   IF v_cnt < 3 THEN RAISE EXCEPTION 'anon no pudo leer planes activos'; END IF;
+
+  -- Drizzle 0004: anon NO puede leer loyalty_tiers directamente
+  SELECT count(*) INTO v_cnt FROM public.loyalty_tiers;
+  IF v_cnt <> 0 THEN RAISE EXCEPTION 'anon leyó filas de loyalty_tiers'; END IF;
+
+  -- Drizzle 0004: anon NO tiene permiso SELECT sobre contact_email de service_providers
+  BEGIN
+    PERFORM contact_email FROM public.service_providers LIMIT 1;
+    RAISE EXCEPTION 'anon pudo leer contact_email de service_providers';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- Drizzle 0004: anon SÍ puede leer columnas públicas de service_providers
+  PERFORM id, name, city FROM public.service_providers LIMIT 1;
 END $$;
 
 ROLLBACK;

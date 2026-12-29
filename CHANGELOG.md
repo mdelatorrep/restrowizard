@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 ## [Unreleased]
 
 ### Agregado
+- Configuración regional y operativa por restaurante (`currency`, `locale`, `timezone`, `utc_offset_hours`, `business_day_cutoff_hour` en `restaurant_businesses`, `src/lib/localeConfig.ts`, selector en `/r/settings` y sincronización automática en `AppLayout`) (B-27 / B-29).
+- Emisión DIAN automática al cobrar en POS (`auto_emit_on_pos_payment`) y botón inmediato de recibo térmico 80mm post-pago en `/r/pos` y `/:slug/pos`.
+- Capa de servicios tipados (`dian.service.ts`, `settings.service.ts`, `accounting.service.ts`, `subscriptions.service.ts`) desacoplando UI de Supabase (B-20).
+- Suite E2E con Playwright (`playwright.config.ts`, `e2e/smoke.spec.ts`, workflow `.github/workflows/e2e.yml`) y nuevas pruebas unitarias (`localeConfig`, `dian.service`, `routePermissions`) (B-11).
 - Consola funcional de Facturación Electrónica DIAN (`/r/electronic-invoicing`), tablas `dian_fiscal_configs` y `electronic_invoices` con llave cifrada en Vault, y función edge `dian-invoice-emitter` (modo sandbox y conector para proveedores autorizados).
 - Base de suscripciones SaaS (`subscription_plans`, `restaurant_subscriptions`) y pestaña **Plan y Facturación** en `/r/settings`.
 - Impresión térmica 80mm de comandas de cocina y precuentas/recibos en `/r/pos` y en el POS standalone `/:slug/pos` (`src/lib/posPrint.ts`).
@@ -17,7 +21,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versionado
 - Pruebas SQL RLS multi-tenant con dos restaurantes independientes (`supabase/tests/sql/multi_tenant_rls.test.sql`).
 
 ### Cambiado
-- Consolidación de las migraciones `drizzle/migrations/0000..0003` en `supabase/migrations/20261130020000_consolidate_drizzle_rls.sql`.
+- Consolidación idempotente de `drizzle/migrations/0000..0004` en `supabase/migrations/` (incluyendo `service_providers`, `provider_reviews` y `loyalty_tiers`).
+- Modularización de `business-opening-assistant` y `ai-restaurant-agent` (prompts separados en `prompts.ts`) y centralización de `corsHeaders` en `_shared/cors.ts` en 24+ Edge Functions (B-23).
+- Limpieza de errores ESLint `@typescript-eslint/no-explicit-any` en `useServiceMarketplace.ts`, `Services.tsx`, `ProviderDetail.tsx` y `POS.tsx`.
 - Portabilidad del gateway de IA mediante `AI_GATEWAY_URL` y `AI_GATEWAY_API_KEY` (con fallback a Lovable) y mensaje de error 402 neutro.
 - `send-push-notification` implementa envío real con `web-push` cuando existen llaves VAPID y responde `503` claro si no están configuradas.
 - Sincronización de `package-lock.json`, eliminación de `bun.lock`, dependencias sin uso (`i18next*`) y código legado con datos ficticios (`src/pages/Dashboard.tsx`, `src/components/dashboard/mockData.ts`).

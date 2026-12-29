@@ -31,50 +31,14 @@ import {
   ShieldCheck,
   Settings2,
 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
 import { useOwnerScopedUser } from '@/hooks/useOwnerScopedUser';
 import { useToast } from '@/hooks/use-toast';
 import { buildThermalReceiptHtml, printThermalDocument } from '@/lib/posPrint';
-
-interface DianConfig {
-  id?: string;
-  nit: string;
-  dv: string;
-  legal_name: string;
-  tax_regime: 'responsable_iva' | 'no_responsable_iva' | 'responsable_impoconsumo' | 'regimen_simple';
-  provider: 'sandbox' | 'facturatech' | 'alegra' | 'siigo' | 'tusfacturas' | 'carvajal';
-  is_sandbox: boolean;
-  is_active: boolean;
-  resolution_number: string;
-  prefix: string;
-  range_from: number;
-  range_to: number;
-  current_number: number;
-  resolution_valid_from: string;
-  resolution_valid_to: string;
-  software_id: string;
-  api_endpoint: string;
-  api_key: string;
-  auto_emit_on_pos_payment: boolean;
-}
-
-interface ElectronicInvoiceRow {
-  id: string;
-  invoice_number: string;
-  document_type: string;
-  customer_name: string;
-  customer_doc_number: string;
-  subtotal: number;
-  tax_amount: number;
-  tip_amount: number;
-  total: number;
-  provider: string;
-  status: 'pending' | 'sent' | 'accepted' | 'rejected' | 'sandbox';
-  cufe: string | null;
-  error_message: string | null;
-  emitted_at: string | null;
-  created_at: string;
-}
+import {
+  dianService,
+  type DianFiscalConfig as DianConfig,
+  type ElectronicInvoiceRecord as ElectronicInvoiceRow,
+} from '@/services/dian.service';
 
 const DEFAULT_CONFIG: DianConfig = {
   nit: '',
@@ -114,9 +78,6 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
   rejected: { label: 'Rechazada', className: 'bg-destructive/15 text-destructive' },
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const db = supabase as any;
-
 export default function ElectronicInvoicing() {
   const owner = useOwnerScopedUser();
   const { toast } = useToast();
@@ -140,42 +101,12 @@ export default function ElectronicInvoicing() {
     if (!owner?.id) return;
     setLoading(true);
     try {
-      const [{ data: cfg }, { data: invs }] = await Promise.all([
-        db.from('dian_fiscal_configs').select('*').eq('user_id', owner.id).maybeSingle(),
-        db
-          .from('electronic_invoices')
-          .select('*')
-          .eq('user_id', owner.id)
-          .order('created_at', { ascending: false })
-          .limit(50),
+      const [cfg, invs] = await Promise.all([
+        dianService.getConfig(owner.id),
+        dianService.listInvoices(owner.id),
       ]);
-
-      if (cfg) {
-        setConfig({
-          id: cfg.id,
-          nit: cfg.nit || '',
-          dv: cfg.dv || '',
-          legal_name: cfg.legal_name || '',
-          tax_regime: cfg.tax_regime || 'responsable_impoconsumo',
-          provider: cfg.provider || 'sandbox',
-          is_sandbox: cfg.is_sandbox ?? true,
-          is_active: cfg.is_active ?? false,
-          resolution_number: cfg.resolution_number || '',
-          prefix: cfg.prefix || 'FE',
-          range_from: Number(cfg.range_from ?? 1),
-          range_to: Number(cfg.range_to ?? 10000),
-          current_number: Number(cfg.current_number ?? 0),
-          resolution_valid_from: cfg.resolution_valid_from || '',
-          resolution_valid_to: cfg.resolution_valid_to || '',
-          software_id: cfg.software_id || '',
-          api_endpoint: cfg.api_endpoint || '',
-          api_key: cfg.api_key || '',
-          auto_emit_on_pos_payment: cfg.auto_emit_on_pos_payment ?? false,
-        });
-      }
-      if (Array.isArray(invs)) {
-        setInvoices(invs as ElectronicInvoiceRow[]);
-      }
+      if (cfg) setConfig(cfg);
+      setInvoices(invs);
     } catch (err) {
       console.error('[ElectronicInvoicing] load error:', err);
     } finally {
@@ -201,33 +132,7 @@ export default function ElectronicInvoicing() {
 
     setSaving(true);
     try {
-      const payload = {
-        user_id: owner.id,
-        nit: config.nit.trim(),
-        dv: config.dv.trim() || null,
-        legal_name: config.legal_name.trim(),
-        tax_regime: config.tax_regime,
-        provider: config.provider,
-        is_sandbox: config.provider === 'sandbox' ? true : config.is_sandbox,
-        is_active: config.is_active,
-        resolution_number: config.resolution_number.trim() || null,
-        prefix: config.prefix.trim().toUpperCase() || 'FE',
-        range_from: Number(config.range_from) || 1,
-        range_to: Number(config.range_to) || 10000,
-        resolution_valid_from: config.resolution_valid_from || null,
-        resolution_valid_to: config.resolution_valid_to || null,
-        software_id: config.software_id.trim() || null,
-        api_endpoint: config.api_endpoint.trim() || null,
-        api_key: config.api_key.trim() || null,
-        auto_emit_on_pos_payment: config.auto_emit_on_pos_payment,
-        updated_at: new Date().toISOString(),
-      };
-
-      const { error } = config.id
-        ? await db.from('dian_fiscal_configs').update(payload).eq('id', config.id)
-        : await db.from('dian_fiscal_configs').insert(payload);
-
-      if (error) throw error;
+      await dianService.saveConfig(owner.id, config);
       toast({
         title: 'Configuración DIAN guardada',
         description: 'Tu llave API se almacena cifrada en Vault y nunca queda expuesta en claro.',
@@ -245,12 +150,10 @@ export default function ElectronicInvoicing() {
   };
 
   const handleTestConnection = async () => {
+    if (!owner?.id) return;
     setTesting(true);
     try {
-      const { data, error } = await supabase.functions.invoke('dian-invoice-emitter', {
-        body: { action: 'test_connection', owner_id: owner?.id },
-      });
-      if (error) throw error;
+      const data = await dianService.testConnection(owner.id);
       if (data?.ok) {
         toast({ title: 'Conexión verificada', description: data.message });
       } else {
@@ -273,6 +176,7 @@ export default function ElectronicInvoicing() {
 
   const handleEmitDocument = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!owner?.id) return;
     const subtotal = Number(subtotalInput) || 0;
     const tax = Number(taxInput) || 0;
     const total = subtotal + tax;
@@ -287,21 +191,17 @@ export default function ElectronicInvoicing() {
 
     setEmitting(true);
     try {
-      const { data, error } = await supabase.functions.invoke('dian-invoice-emitter', {
-        body: {
-          action: 'emit',
-          owner_id: owner?.id,
-          document_type: docType,
-          customer_name: customerName.trim() || 'Consumidor Final',
-          customer_doc_number: customerDocNumber.trim() || '222222222222',
-          customer_email: customerEmail.trim() || undefined,
-          subtotal,
-          tax_amount: tax,
-          total,
-          items: [{ name: 'Consumo en restaurante', quantity: 1, price: subtotal }],
-        },
+      const data = await dianService.emitInvoice({
+        ownerId: owner.id,
+        documentType: docType,
+        customerName: customerName.trim() || 'Consumidor Final',
+        customerDocNumber: customerDocNumber.trim() || '222222222222',
+        customerEmail: customerEmail.trim() || undefined,
+        subtotal,
+        taxAmount: tax,
+        total,
+        items: [{ name: 'Consumo en restaurante', quantity: 1, price: subtotal }],
       });
-      if (error) throw error;
       if (!data?.ok) {
         toast({
           title: 'Documento rechazado',

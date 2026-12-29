@@ -4,12 +4,7 @@ import { enforceAiQuota } from "../_shared/ai-quota.ts";
 import { safeParseJson } from "../_shared/ai-gateway.ts";
 import { buildGuardrailPrompt } from "../_shared/ai-guardrails.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
-};
-
+import { corsHeaders } from "../_shared/cors.ts";
 const GATEWAY_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
 const VISION_MODEL = "google/gemini-2.5-flash";
 

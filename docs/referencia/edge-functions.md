@@ -7,7 +7,7 @@ Generado por `scripts/gen-reference-docs.py` el 2026-12-29. No editar a mano.
 | Función | Autenticación | verify_jwt | IA | Tablas que toca | Descripción |
 | --- | --- | --- | --- | --- | --- |
 | `ai-proactive-alerts` | Sesión de usuario | false | Sí | copilot_alerts, daily_sales, food_waste_logs, inventory_items | Autorización multi-tenant: solo el dueño o miembro autorizado de ese restaurante |
-| `ai-restaurant-agent` | Sesión de usuario | false | Sí |  | LOVABLE_API_KEY validation handled centrally by callAIGateway helper |
+| `ai-restaurant-agent` | Sesión de usuario | false | Sí |  | Define specific prompts based on action |
 | `brand-ai-generator` | Sesión de usuario | false | Sí |  |  |
 | `business-opening-assistant` | Sesión de usuario | true | Sí | business_opening_projects, opening_analysis_runs, opening_checklist_items, opening_phase_analyses | ═══════════════════════════════════════════════════════════════ |
 | `copilot-chat` | Sesión de usuario | false | Sí | copilot_alerts, customer_feedback, inventory_purchase_order_items, inventory_purchase_orders, menu_items, recipes … | El copiloto vive dentro de la app: sin sesión no se llama al modelo (evita |

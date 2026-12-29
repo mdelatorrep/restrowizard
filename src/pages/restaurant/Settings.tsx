@@ -6,34 +6,26 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { User, Building2, Users, Loader2, Info, CreditCard } from 'lucide-react';
+import { User, Building2, Users, Loader2, Info, CreditCard, Globe } from 'lucide-react';
 // D4: pasarelas ocultas hasta el primer cliente que las pida (B-26).
 // import PaymentGatewaySettings from '@/components/pos/PaymentGatewaySettings';
 import POSTaxSettings from '@/components/pos/POSTaxSettings';
 import TeamManagementTab from '@/components/team/TeamManagementTab';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Link } from 'react-router-dom';
-
-interface ProfileRow {
-  id: string;
-  full_name: string | null;
-  phone: string | null;
-  avatar_url: string | null;
-}
-interface BusinessRow {
-  id: string;
-  name: string | null;
-  business_type: string | null;
-  cuisine_type: string | null;
-  address: string | null;
-  city: string | null;
-  country: string | null;
-  phone: string | null;
-  website: string | null;
-}
+import {
+  settingsService,
+  type BusinessSettings,
+  type ProfileSettings,
+} from '@/services/settings.service';
+import {
+  REGIONAL_PRESETS,
+  DEFAULT_LOCALE_CONFIG,
+  type CurrencyCode,
+} from '@/lib/localeConfig';
 
 const Settings: React.FC = () => {
   const { user } = useAuth();
@@ -42,8 +34,8 @@ const Settings: React.FC = () => {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingBusiness, setSavingBusiness] = useState(false);
 
-  const [profile, setProfile] = useState<ProfileRow | null>(null);
-  const [business, setBusiness] = useState<BusinessRow | null>(null);
+  const [profile, setProfile] = useState<ProfileSettings | null>(null);
+  const [business, setBusiness] = useState<BusinessSettings | null>(null);
 
   // form state mirrors loaded rows
   const [fullName, setFullName] = useState('');
@@ -53,34 +45,24 @@ const Settings: React.FC = () => {
   const [cuisineType, setCuisineType] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
-  const [country, setCountry] = useState('');
+  const [country, setCountry] = useState(DEFAULT_LOCALE_CONFIG.country);
   const [businessPhone, setBusinessPhone] = useState('');
   const [website, setWebsite] = useState('');
+  const [currency, setCurrency] = useState<CurrencyCode>(DEFAULT_LOCALE_CONFIG.currency);
+  const [locale, setLocale] = useState(DEFAULT_LOCALE_CONFIG.locale);
+  const [timezone, setTimezone] = useState(DEFAULT_LOCALE_CONFIG.timezone);
+  const [utcOffsetHours, setUtcOffsetHours] = useState(DEFAULT_LOCALE_CONFIG.utcOffsetHours);
+  const [cutoffHour, setCutoffHour] = useState(DEFAULT_LOCALE_CONFIG.businessDayCutoffHour);
 
   useEffect(() => {
     const load = async () => {
       if (!user) return;
       setLoading(true);
       try {
-        const [{ data: prof }, { data: biz }] = await Promise.all([
-          supabase
-            .from('profiles')
-            .select('id, full_name, phone, avatar_url')
-            .eq('user_id', user.id)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-          supabase
-            .from('restaurant_businesses')
-            .select('id, name, business_type, cuisine_type, address, city, country, phone, website')
-            .eq('owner_id', user.id)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .maybeSingle(),
-        ]);
+        const { profile: prof, business: biz } = await settingsService.loadAccountSettings(user.id);
 
         if (prof) {
-          setProfile(prof as ProfileRow);
+          setProfile(prof);
           setFullName(prof.full_name || (user.user_metadata?.full_name as string) || '');
           setPhone(prof.phone || '');
         } else {
@@ -88,15 +70,20 @@ const Settings: React.FC = () => {
         }
 
         if (biz) {
-          setBusiness(biz as BusinessRow);
+          setBusiness(biz);
           setBusinessName(biz.name || '');
           setBusinessType(biz.business_type || '');
           setCuisineType(biz.cuisine_type || '');
           setAddress(biz.address || '');
           setCity(biz.city || '');
-          setCountry(biz.country || '');
+          setCountry(biz.country || DEFAULT_LOCALE_CONFIG.country);
           setBusinessPhone(biz.phone || '');
           setWebsite(biz.website || '');
+          setCurrency(biz.currency);
+          setLocale(biz.locale);
+          setTimezone(biz.timezone);
+          setUtcOffsetHours(biz.utc_offset_hours);
+          setCutoffHour(biz.business_day_cutoff_hour);
         }
       } catch (err) {
         console.error('Error loading settings:', err);
@@ -104,26 +91,28 @@ const Settings: React.FC = () => {
         setLoading(false);
       }
     };
-    load();
+    void load();
   }, [user]);
+
+  const handleApplyRegionalPreset = (presetCode: string) => {
+    const preset = REGIONAL_PRESETS.find((p) => p.code === presetCode);
+    if (!preset) return;
+    setCountry(preset.country);
+    setCurrency(preset.currency);
+    setLocale(preset.locale);
+    setTimezone(preset.timezone);
+    setUtcOffsetHours(preset.utcOffsetHours);
+  };
 
   const handleSaveProfile = async () => {
     if (!user) return;
     setSavingProfile(true);
     try {
-      const payload = { full_name: fullName.trim(), phone: phone.trim() };
-      if (profile?.id) {
-        const { error } = await supabase.from('profiles').update(payload).eq('id', profile.id);
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from('profiles')
-          .insert({ user_id: user.id, ...payload, user_type: 'restaurant_owner' })
-          .select()
-          .single();
-        if (error) throw error;
-        setProfile(data as ProfileRow);
-      }
+      const created = await settingsService.saveProfile(user.id, profile?.id, {
+        full_name: fullName.trim(),
+        phone: phone.trim(),
+      });
+      if (created) setProfile(created);
       toast({ title: 'Perfil actualizado', description: 'Tus datos personales se han guardado.' });
     } catch (err: unknown) {
       toast({
@@ -147,21 +136,25 @@ const Settings: React.FC = () => {
     }
     setSavingBusiness(true);
     try {
-      const { error } = await supabase
-        .from('restaurant_businesses')
-        .update({
-          name: businessName.trim(),
-          business_type: businessType.trim() || null,
-          cuisine_type: cuisineType.trim() || null,
-          address: address.trim() || null,
-          city: city.trim() || null,
-          country: country.trim() || null,
-          phone: businessPhone.trim() || null,
-          website: website.trim() || null,
-        })
-        .eq('id', business.id);
-      if (error) throw error;
-      toast({ title: 'Negocio actualizado', description: 'La información de tu restaurante se ha guardado.' });
+      await settingsService.saveBusiness(business.id, {
+        name: businessName.trim(),
+        business_type: businessType.trim() || null,
+        cuisine_type: cuisineType.trim() || null,
+        address: address.trim() || null,
+        city: city.trim() || null,
+        country: country.trim() || null,
+        phone: businessPhone.trim() || null,
+        website: website.trim() || null,
+        currency,
+        locale,
+        timezone,
+        utc_offset_hours: utcOffsetHours,
+        business_day_cutoff_hour: cutoffHour,
+      });
+      toast({
+        title: 'Negocio actualizado',
+        description: 'La información operativa y regional de tu restaurante se ha guardado.',
+      });
     } catch (err: unknown) {
       toast({
         title: 'Error',
@@ -341,6 +334,61 @@ const Settings: React.FC = () => {
                       />
                     </div>
                   </div>
+                  <div className="rounded-lg border p-4 space-y-4 bg-muted/30">
+                    <div className="flex items-center gap-2 font-medium text-sm">
+                      <Globe className="h-4 w-4 text-primary" />
+                      Configuración regional y día operativo
+                    </div>
+                    <div className="grid md:grid-cols-3 gap-4">
+                      <div className="space-y-2">
+                        <Label>País / Moneda (preajuste)</Label>
+                        <Select
+                          value={
+                            REGIONAL_PRESETS.find((p) => p.currency === currency)?.code ?? 'CO'
+                          }
+                          onValueChange={handleApplyRegionalPreset}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {REGIONAL_PRESETS.map((p) => (
+                              <SelectItem key={p.code} value={p.code}>
+                                {p.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="businessTimezone">Zona horaria IANA</Label>
+                        <Input
+                          id="businessTimezone"
+                          value={timezone}
+                          onChange={(e) => setTimezone(e.target.value)}
+                          placeholder="America/Bogota"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="businessCutoff">Hora de corte operativo (0-12h)</Label>
+                        <Input
+                          id="businessCutoff"
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={cutoffHour}
+                          onChange={(e) =>
+                            setCutoffHour(Math.max(0, Math.min(12, Number(e.target.value) || 0)))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Moneda activa: <strong>{currency}</strong> ({locale}) · Ventas antes de las{' '}
+                      <strong>{cutoffHour}:00</strong> cuentan para el día operativo anterior.
+                    </p>
+                  </div>
+
                   <Button onClick={handleSaveBusiness} disabled={savingBusiness}>
                     {savingBusiness && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                     Actualizar negocio

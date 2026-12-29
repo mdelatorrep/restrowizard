@@ -20,6 +20,27 @@ import { useOwnerScopedUser } from '@/hooks/useOwnerScopedUser';
 import { useBusinessTaxConfig } from '@/hooks/useBusinessTaxConfig';
 import { useMenuAvailability } from '@/hooks/useMenuAvailability';
 import { principalPaymentMethod } from '@/lib/paymentMethods';
+import { buildThermalReceiptHtml, printThermalDocument } from '@/lib/posPrint';
+import { dianService } from '@/services/dian.service';
+import { toast as sonnerToast } from 'sonner';
+import type { TablesInsert } from '@/integrations/supabase/types';
+
+interface SelectedCustomer {
+  id: string;
+  customer_name?: string | null;
+  name?: string | null;
+  customer_email?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  lifetime_points?: number | null;
+  total_points?: number | null;
+}
+
+interface MenuItemPick {
+  id: string;
+  name: string;
+  price: number | string;
+}
 
 // MenuGrid / CartPanel / POSHeader / Dialog components extracted to src/components/pos/
 
@@ -60,7 +81,7 @@ const POS = () => {
   const [openSessionDialog, setOpenSessionDialog] = useState(false);
   const [closeSessionDialog, setCloseSessionDialog] = useState(false);
   const [paymentDialog, setPaymentDialog] = useState(false);
-  const [selectedCustomer, setSelectedCustomer] = useState<any>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<SelectedCustomer | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
 
   // Cache products for offline use when they load
@@ -80,10 +101,7 @@ const POS = () => {
     return matchesSearch && matchesCategory && item.is_available;
   });
 
-
-
-
-  const handleAddToCart = (item: any) => {
+  const handleAddToCart = (item: MenuItemPick) => {
     // BL-07: avisar/bloquear cuando algún ingrediente está en stock 0
     if (outOfStockIds.has(item.id)) {
       if (!allowOversell) {
@@ -118,16 +136,20 @@ const POS = () => {
     if (!user?.id || items.length === 0) return;
 
     const saleId = `sale-${Date.now()}-${Math.random().toString(36).substring(7)}`;
-    // B-09: la sesión y el contexto se capturan AQUÍ, al vender. Al sincronizar
-    // (horas después, quizá en otro turno) ya no habría forma de reconstruirlos.
     const offlineTableObj = selectedTable ? tables.find(t => t.id === selectedTable) : null;
+    const snapshotItems = items.map(i => ({
+      name: i.name,
+      quantity: i.quantity,
+      unitPrice: i.price,
+      notes: i.notes,
+    }));
 
     const saleData = {
       id: saleId,
       tableId: selectedTable,
       tableName: offlineTableObj?.table_number?.toString(),
       sessionId: currentSession?.id ?? null,
-      guestsCount: Math.max(1, Number((offlineTableObj as any)?.capacity) || 1),
+      guestsCount: Math.max(1, Number(offlineTableObj?.capacity) || 1),
       orderType: selectedTable ? 'dine_in' : 'takeout',
       items: items.map(i => ({
         id: i.menu_item_id,
@@ -146,7 +168,7 @@ const POS = () => {
         amount: p.amount,
         reference: p.reference,
       })),
-      customerName: selectedCustomer?.customer_name,
+      customerName: selectedCustomer?.customer_name ?? undefined,
       createdAt: new Date().toISOString()
     };
 
@@ -154,7 +176,6 @@ const POS = () => {
     if (!isOnline) {
       const saved = await saveSaleOffline(saleData);
       if (saved) {
-        // Clear cart and reset
         clearCart();
         setSelectedCustomer(null);
         if (selectedTable) {
@@ -169,19 +190,12 @@ const POS = () => {
     }
 
     try {
-      // TK-02: persistir el método de pago principal (categoría canónica) en la orden.
-      // Si hay pago dividido, se usa el método con mayor monto como principal y se
-      // guarda el desglose completo en metadata.payments. Esto evita que Reportes
-      // muestre "Otros 100%" cuando se cobró en efectivo / tarjeta / etc.
       const paymentMethod = principalPaymentMethod(payments);
-
-      // BL-18: usar capacidad de la mesa como número de comensales por defecto
       const tableObj = selectedTable ? tables.find(t => t.id === selectedTable) : null;
-      const guestsCount = Math.max(1, Number((tableObj as any)?.capacity) || 1);
+      const guestsCount = Math.max(1, Number(tableObj?.capacity) || 1);
 
-      // Create order
-      const orderPayload: any = {
-        user_id: user?.id, // dueño del negocio, aunque venda un cajero
+      const orderPayload = {
+        user_id: user.id,
         session_id: currentSession?.id,
         table_id: selectedTable,
         items: items.map(i => ({
@@ -201,7 +215,7 @@ const POS = () => {
         guests_count: guestsCount,
         payment_method: paymentMethod,
         payment_status: 'paid',
-      };
+      } as unknown as TablesInsert<'restaurant_orders'>;
 
       const { data: order, error: orderError } = await supabase
         .from('restaurant_orders')
@@ -211,41 +225,71 @@ const POS = () => {
 
       if (orderError) throw orderError;
 
-      // Process payment transactions
       await processPayment(order.id, payments, tipAmount);
 
-      // TK-A: El descuento de inventario ahora lo hace un trigger en la BD
-      // (process_order_inventory_deduction) al insertar la orden completada.
-      // Esto garantiza que funcione también en sync offline y bypass de RLS multi-tenant.
-
-      // Award loyalty points if customer selected
       if (selectedCustomer) {
-        const pointsToAward = Math.floor(total / 1000); // 1 point per 1000 pesos
+        const pointsToAward = Math.floor(total / 1000);
         if (pointsToAward > 0) {
           await awardPoints(selectedCustomer.id, pointsToAward, 'Compra en POS');
         }
       }
 
-      // Release table if assigned
+      // Emisión DIAN automática (no bloqueante) si está habilitada
+      const dianRes = await dianService.maybeAutoEmitForOrder({
+        ownerId: user.id,
+        orderId: order.id,
+        customerName: selectedCustomer?.customer_name ?? undefined,
+        customerEmail: selectedCustomer?.customer_email ?? selectedCustomer?.email ?? undefined,
+        subtotal,
+        taxAmount,
+        tipAmount,
+        total: total + tipAmount,
+        items: snapshotItems.map(i => ({ name: i.name, quantity: i.quantity, price: i.unitPrice })),
+      });
+
+      const receiptHtml = buildThermalReceiptHtml({
+        restaurantName: 'RestroWizard POS',
+        orderNumber: order.order_number != null ? String(order.order_number) : null,
+        invoiceNumber: dianRes.invoice?.invoice_number ?? null,
+        cufe: dianRes.invoice?.cufe ?? null,
+        tableLabel: tableObj?.table_number != null ? String(tableObj.table_number) : null,
+        cashierName: currentSession?.cashier_name ?? null,
+        customerName: selectedCustomer?.customer_name ?? null,
+        items: snapshotItems,
+        subtotal,
+        taxLabel: taxConfig.label,
+        taxAmount,
+        tipAmount,
+        total: total + tipAmount,
+        paymentMethod,
+      });
+
       if (selectedTable) {
         await releaseTable(selectedTable);
         setSelectedTable(null);
       }
 
-      // Clear cart
       clearCart();
       setSelectedCustomer(null);
 
-      toast({
-        title: "¡Venta completada!",
-        description: `Orden #${order.order_number} - $${(total + tipAmount).toLocaleString()}`
-      });
+      sonnerToast.success(
+        dianRes.emitted && dianRes.invoice
+          ? `¡Venta completada! #${order.order_number} · DIAN ${dianRes.invoice.invoice_number}`
+          : `¡Venta completada! Orden #${order.order_number}`,
+        {
+          action: {
+            label: 'Imprimir recibo 80mm',
+            onClick: () => printThermalDocument(receiptHtml),
+          },
+        },
+      );
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error completing sale:', error);
-      
+      const errMsg = error instanceof Error ? error.message : String(error);
+
       // If network error, save offline
-      if (error.message?.includes('Failed to fetch') || error.message?.includes('NetworkError') || !navigator.onLine) {
+      if (errMsg.includes('Failed to fetch') || errMsg.includes('NetworkError') || !navigator.onLine) {
         const saved = await saveSaleOffline(saleData);
         if (saved) {
           clearCart();
@@ -260,10 +304,10 @@ const POS = () => {
           return;
         }
       }
-      
+
       toast({
         title: "Error al completar venta",
-        description: error.message,
+        description: errMsg,
         variant: "destructive"
       });
     }

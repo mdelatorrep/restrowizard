@@ -4,15 +4,10 @@ import { DollarSign, PieChart, Receipt, CalendarClock, Waves, Scale, Loader2, Do
 import AdvancedFinancesDashboard from '@/components/finances/AdvancedFinancesDashboard';
 import { ModulePageLayout, PageHeader, ResponsiveTabs, TabsContent } from '@/components/layout';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
 import { useOwnerScopedUser } from '@/hooks/useOwnerScopedUser';
 import { useToast } from '@/hooks/use-toast';
-import {
-  buildAccountingJournalCsv,
-  downloadCsvFile,
-  type AccountingExpenseRow,
-  type AccountingOrderRow,
-} from '@/lib/accountingExport';
+import { buildAccountingJournalCsv, downloadCsvFile } from '@/lib/accountingExport';
+import { accountingService } from '@/services/accounting.service';
 
 // Pestañas de finanzas integrales: se cargan al abrirlas.
 const ExpensesPanel = lazy(() => import('@/components/finances/integral/ExpensesPanel'));
@@ -43,37 +38,13 @@ const Finances: React.FC = () => {
     if (!owner?.id) return;
     setExporting(true);
     try {
-      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const sinceDate = since.slice(0, 10);
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const sb = supabase as any;
-      const [{ data: orders }, { data: expenses }] = await Promise.all([
-        sb
-          .from('restaurant_orders')
-          .select('created_at, order_number, customer_name, payment_method, subtotal, tax, tip_amount, total, status')
-          .eq('user_id', owner.id)
-          .gte('created_at', since)
-          .order('created_at', { ascending: true })
-          .limit(2000),
-        sb
-          .from('finance_expenses')
-          .select('expense_date, created_at, category, description, vendor_name, amount, status')
-          .eq('user_id', owner.id)
-          .gte('expense_date', sinceDate)
-          .order('expense_date', { ascending: true })
-          .limit(2000),
-      ]);
-
-      const csv = buildAccountingJournalCsv(
-        (orders ?? []) as AccountingOrderRow[],
-        (expenses ?? []) as AccountingExpenseRow[],
-        'siigo',
-      );
+      const { orders, expenses } = await accountingService.fetchJournalPeriod(owner.id, 30);
+      const csv = buildAccountingJournalCsv(orders, expenses, 'siigo');
       const today = new Date().toISOString().slice(0, 10);
       downloadCsvFile(`restrowizard-contabilidad-siigo-${today}.csv`, csv);
       toast({
         title: 'Exportación contable lista',
-        description: `Se exportaron ${(orders ?? []).length} ventas y ${(expenses ?? []).length} gastos con cuentas PUC (Siigo / Alegra).`,
+        description: `Se exportaron ${orders.length} ventas y ${expenses.length} gastos con cuentas PUC (Siigo / Alegra).`,
       });
     } catch (err) {
       toast({

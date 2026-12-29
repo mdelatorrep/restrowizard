@@ -132,7 +132,7 @@ const ProviderDetail = () => {
               </CardHeader>
               <CardContent className="space-y-4">
                 {reviews.length === 0 && <p className="text-sm text-muted-foreground">Aún no hay reseñas</p>}
-                {reviews.map((review: any) => (
+                {reviews.map((review) => (
                   <div key={review.id} className="border-b last:border-0 pb-4 last:pb-0">
                     <div className="flex items-center gap-2 mb-1">
                       <div className="flex text-yellow-400">

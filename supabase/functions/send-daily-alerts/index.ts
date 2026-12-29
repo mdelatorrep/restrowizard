@@ -8,7 +8,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { requireCron } from "../_shared/require-cron.ts";
 
-const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type, x-cron-secret" };
+import { corsHeaders } from "../_shared/cors.ts";
 const SITE_URL = Deno.env.get("SITE_URL") ?? "https://restrowizard.co";
 
 Deno.serve(async (req) => {

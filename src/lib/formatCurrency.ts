@@ -11,7 +11,9 @@
  *   formatCurrency(12.5, 'USD')       -> "$12.50"
  */
 
-export type CurrencyCode = 'COP' | 'USD' | 'MXN' | 'PEN' | 'CLP' | 'ARS' | 'EUR';
+import { getActiveLocaleConfig, type CurrencyCode } from './localeConfig';
+
+export type { CurrencyCode };
 
 const LOCALE_BY_CURRENCY: Record<CurrencyCode, string> = {
   COP: 'es-CO',
@@ -44,9 +46,11 @@ interface Options {
 
 export const formatCurrency = (
   value: number | null | undefined,
-  currency: CurrencyCode = 'COP',
+  currency?: CurrencyCode,
   opts: Options = {},
 ): string => {
+  const active = getActiveLocaleConfig();
+  const resolvedCurrency: CurrencyCode = currency ?? active.currency;
   const { decimals, suffix, fallback } = opts;
   const n = typeof value === 'number' && Number.isFinite(value) ? value : NaN;
 
@@ -54,12 +58,12 @@ export const formatCurrency = (
     return fallback ?? '$0';
   }
 
-  const digits = decimals ?? DEFAULT_DIGITS[currency] ?? 0;
-  const locale = LOCALE_BY_CURRENCY[currency] ?? 'es-CO';
+  const digits = decimals ?? DEFAULT_DIGITS[resolvedCurrency] ?? 0;
+  const locale = currency ? (LOCALE_BY_CURRENCY[resolvedCurrency] ?? 'es-CO') : (active.locale || LOCALE_BY_CURRENCY[resolvedCurrency] || 'es-CO');
 
   const formatted = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency,
+    currency: resolvedCurrency,
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
     // Forzamos símbolo corto para evitar "COP" antepuesto en algunos navegadores

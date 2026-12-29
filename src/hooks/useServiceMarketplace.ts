@@ -2,15 +2,20 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { toast } from 'sonner';
-import type { Tables } from '@/integrations/supabase/types';
+import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 import { PROVIDER_PUBLIC_COLUMNS } from '@/lib/providerPublicColumns';
+
+type ServiceCategory = Tables<'service_providers'>['category'];
+type ServiceRequestCategory = Tables<'service_requests'>['category'];
 
 export const useServiceRequests = (filters?: { category?: string; city?: string; status?: string }) => {
   return useQuery({
     queryKey: ['service-requests', filters],
     queryFn: async () => {
       let query = supabase.from('service_requests').select('*').order('created_at', { ascending: false });
-      if (filters?.category && filters.category !== 'all') query = query.eq('category', filters.category as any);
+      if (filters?.category && filters.category !== 'all') {
+        query = query.eq('category', filters.category as ServiceRequestCategory);
+      }
       if (filters?.city && filters.city !== 'all') query = query.eq('city', filters.city);
       if (filters?.status) query = query.eq('status', filters.status);
       const { data, error } = await query;
@@ -47,10 +52,11 @@ export const useCreateServiceRequest = () => {
       budget_min?: number; budget_max?: number; city?: string;
       urgency?: string; deadline?: string; requirements?: string[];
     }) => {
-      const { error } = await supabase.from('service_requests').insert({
+      const payload = {
         ...data,
         user_id: session!.user.id,
-      } as any);
+      } as TablesInsert<'service_requests'>;
+      const { error } = await supabase.from('service_requests').insert(payload);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -87,10 +93,11 @@ export const useCreateProposal = () => {
       request_id: string; provider_id: string; message: string;
       price?: number; estimated_delivery_days?: number;
     }) => {
-      const { error } = await supabase.from('service_proposals').insert({
+      const payload = {
         ...data,
         user_id: session!.user.id,
-      } as any);
+      } as TablesInsert<'service_proposals'>;
+      const { error } = await supabase.from('service_proposals').insert(payload);
       if (error) throw error;
     },
     onSuccess: (_, vars) => {
@@ -140,13 +147,15 @@ export const useProviders = (filters?: { category?: string; city?: string; searc
     queryKey: ['service-providers-marketplace', filters],
     queryFn: async () => {
       let query = supabase.from('service_providers').select(PROVIDER_PUBLIC_COLUMNS).eq('is_active', true).order('average_rating', { ascending: false });
-      if (filters?.category && filters.category !== 'all') query = query.eq('category', filters.category as any);
+      if (filters?.category && filters.category !== 'all') {
+        query = query.eq('category', filters.category as ServiceCategory);
+      }
       if (filters?.city && filters.city !== 'all') query = query.eq('city', filters.city);
       const { data, error } = await query;
       if (error) throw error;
       if (filters?.search) {
         const s = filters.search.toLowerCase();
-        return data.filter((p: any) =>
+        return data.filter((p) =>
           p.name.toLowerCase().includes(s) || (p.specialty || '').toLowerCase().includes(s) || (p.headline || '').toLowerCase().includes(s)
         );
       }

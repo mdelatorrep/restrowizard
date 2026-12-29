@@ -10,6 +10,7 @@ const CopilotChat = lazy(() => import('@/components/CopilotChat'));
 import { BrandThemeProvider } from '@/components/brand/BrandThemeProvider';
 import { RouteErrorBoundary } from '@/components/errors/RouteErrorBoundary';
 import { DemoBar } from '@/components/demo/DemoBar';
+import { useRestaurantLocaleSync } from '@/hooks/useRestaurantLocaleSync';
 
 interface AppLayoutProps {
   requiredUserType?: 'restaurant_owner' | 'consultant';
@@ -22,6 +23,7 @@ interface AppLayoutProps {
 const AppLayout: React.FC<AppLayoutProps> = ({ requiredUserType }) => {
   const { userType } = useUserType();
   const location = useLocation();
+  useRestaurantLocaleSync();
   
   // Use the actual userType for rendering, fallback to required for initial render
   const effectiveUserType = userType || requiredUserType || 'restaurant_owner';

@@ -4,11 +4,7 @@ import { createLovableAiGatewayProvider } from '../_shared/ai-sdk-gateway.ts';
 import { resolveRestaurantOwner } from '../_shared/require-auth.ts';
 import { enforceAiQuota } from '../_shared/ai-quota.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
-
+import { corsHeaders } from "../_shared/cors.ts";
 interface CloseReq {
   user_id: string;
   session_id: string;
